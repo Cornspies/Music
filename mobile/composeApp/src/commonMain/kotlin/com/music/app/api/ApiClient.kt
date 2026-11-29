@@ -390,6 +390,16 @@ class ApiClient(private val store: TokenStore) {
         return response.readRawBytes()
     }
 
+    suspend fun playlistCoverBytes(playlistId: String, version: String): ByteArray {
+        val response = client.get(url("/api/playlists/$playlistId/cover")) {
+            auth()
+            parameter("v", version)
+        }
+        noteRefreshedToken(response)
+        if (!response.status.isSuccess()) throw apiError(response)
+        return response.readRawBytes()
+    }
+
     suspend fun metadataCandidates(trackId: String): MetadataCandidatesResponse =
         getJson("/api/tracks/$trackId/metadata/candidates")
 

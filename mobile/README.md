@@ -100,8 +100,9 @@ Notes:
 ## CarPlay
 
 On a car's screen the iOS app shows four tabs (Library, Playlists, Favorites,
-Downloads) and the car's own now-playing screen. Tapping a song plays it and
-queues the list it is in; each list starts with **Shuffle**.
+Downloads), with covers, and the car's own now-playing screen, with shuffle and
+repeat buttons. Tapping a song plays it and queues the list it is in; each list
+starts with **Shuffle**.
 
 - The screens are in `composeApp/src/iosMain/kotlin/com/music/app/CarScreens.kt`;
   `iosApp/iosApp/CarPlaySceneDelegate.swift` hands them the car's interface,
