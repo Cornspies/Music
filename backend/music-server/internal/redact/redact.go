@@ -49,15 +49,6 @@ func Bytes(b []byte) []byte {
 	return b
 }
 
-func String(s string) string {
-	mu.RLock()
-	defer mu.RUnlock()
-	for _, secret := range secrets {
-		s = strings.ReplaceAll(s, string(secret), mask)
-	}
-	return s
-}
-
 type writer struct{ w io.Writer }
 
 func (r writer) Write(p []byte) (int, error) {

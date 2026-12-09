@@ -174,7 +174,6 @@ type homeTrack struct {
 	id        string
 	artists   []string
 	genre     string
-	createdAt string
 	hasCover  bool
 	plays     int
 	fav       bool
@@ -290,7 +289,7 @@ func (s *Server) loadHomeData(userID string) (*homeData, error) {
 		userID:  userID,
 		daySeed: now.Format("2006-01-02"),
 	}
-	rows, err := s.db.Query(`SELECT t.id, t.artist, t.genre, t.created_at, t.has_cover,
+	rows, err := s.db.Query(`SELECT t.id, t.artist, t.genre, t.has_cover,
 			COALESCE(ps.plays, 0), CASE WHEN f.track_id IS NULL THEN 0 ELSE 1 END
 		FROM tracks t
 		LEFT JOIN play_stats ps ON ps.track_id = t.id AND ps.user_id = ?
@@ -302,7 +301,7 @@ func (s *Server) loadHomeData(userID string) (*homeData, error) {
 	for rows.Next() {
 		t := &homeTrack{}
 		var credit string
-		if err := rows.Scan(&t.id, &credit, &t.genre, &t.createdAt, &t.hasCover, &t.plays, &t.fav); err != nil {
+		if err := rows.Scan(&t.id, &credit, &t.genre, &t.hasCover, &t.plays, &t.fav); err != nil {
 			rows.Close()
 			return nil, err
 		}

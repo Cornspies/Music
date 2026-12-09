@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
-import { Disc3, ListMusic, Loader2, Mic2, Music2, Search, SearchX, X } from "lucide-react"
+import { ListMusic, Loader2, Search, SearchX, X } from "lucide-react"
 import { api } from "@/lib/api"
 import { formatTotal } from "@/lib/format"
 import type { Album, Artist, Playlist, SearchResults } from "@/lib/types"

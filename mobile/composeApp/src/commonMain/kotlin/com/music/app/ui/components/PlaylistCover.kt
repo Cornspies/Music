@@ -30,7 +30,6 @@ import coil3.compose.AsyncImage
 import com.music.app.LocalAppModel
 import com.music.app.PickedImage
 import com.music.app.api.friendlyError
-import com.music.app.canPickImageFromDevice
 import com.music.app.readBytes
 import com.music.app.rememberImagePickerLauncher
 import com.music.app.ui.theme.Emerald
@@ -47,13 +46,12 @@ fun PlaylistArt(
     coverVersion: String,
     size: Dp,
     modifier: Modifier = Modifier,
-    corner: Dp = 10.dp,
 ) {
     val model = LocalAppModel.current
     Box(
         modifier
             .size(size)
-            .clip(RoundedCornerShape(corner))
+            .clip(RoundedCornerShape(10.dp))
             .background(EmeraldDark.copy(alpha = 0.25f)),
         contentAlignment = Alignment.Center,
     ) {
@@ -107,25 +105,22 @@ fun PlaylistCoverEditor(
         }
     }
 
-    val canEdit = canPickImageFromDevice || coverVersion.isNotEmpty()
     Box(contentAlignment = Alignment.Center) {
         PlaylistArt(
             playlistId,
             coverVersion,
             size,
-            Modifier.clickable(enabled = canEdit && !busy) { menuOpen = true },
+            Modifier.clickable(enabled = !busy) { menuOpen = true },
         )
         if (busy) CircularProgressIndicator(Modifier.size(size / 2), strokeWidth = 2.dp)
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-            if (canPickImageFromDevice) {
-                DropdownMenuItem(
-                    text = { Text(if (coverVersion.isEmpty()) "Choose cover" else "Change cover") },
-                    onClick = {
-                        menuOpen = false
-                        pickImage()
-                    },
-                )
-            }
+            DropdownMenuItem(
+                text = { Text(if (coverVersion.isEmpty()) "Choose cover" else "Change cover") },
+                onClick = {
+                    menuOpen = false
+                    pickImage()
+                },
+            )
             if (coverVersion.isNotEmpty()) {
                 DropdownMenuItem(
                     text = { Text("Remove cover", color = MaterialTheme.colorScheme.error) },

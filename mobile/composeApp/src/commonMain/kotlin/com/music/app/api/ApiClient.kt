@@ -3,6 +3,7 @@
 package com.music.app.api
 
 import com.music.app.localTimeLabel
+import com.music.app.nowMs
 import com.music.app.ui.components.AvatarCrop
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -232,10 +233,9 @@ class ApiClient(private val store: TokenStore) {
         return response.body<Lyrics>()
     }
 
-    suspend fun tracks(sort: String = "created", query: String? = null): List<Track> =
+    suspend fun tracks(sort: String = "created"): List<Track> =
         getJson("/api/tracks") {
             parameter("sort", sort)
-            if (!query.isNullOrBlank()) parameter("q", query)
         }
 
     suspend fun deleteTrack(id: String, into: String? = null) {
@@ -409,8 +409,6 @@ class ApiClient(private val store: TokenStore) {
         if (!response.status.isSuccess()) throw apiError(response)
     }
 
-    suspend fun metadataQueue(): MetadataQueueStatus = getJson("/api/metadata/queue")
-
     suspend fun appUpdate(current: String): AppUpdateCheck =
         getJson("/api/app/releases/latest?current=" + current.encodeURLParameter())
 
@@ -504,16 +502,6 @@ class ApiClient(private val store: TokenStore) {
 
     suspend fun deletePlaylist(id: String) {
         expectNoContent(client.delete(url("/api/playlists/$id")) { auth() })
-    }
-
-    suspend fun addPlaylistTrack(playlistId: String, trackId: String) {
-        expectNoContent(
-            client.post(url("/api/playlists/$playlistId/tracks")) {
-                auth()
-                headers.append(HttpHeaders.ContentType, "application/json")
-                setBody(AddTrackRequest(trackId))
-            },
-        )
     }
 
     suspend fun addPlaylistTracks(playlistId: String, trackIds: List<String>): PlaylistAddResult =
@@ -635,8 +623,6 @@ class ApiClient(private val store: TokenStore) {
             "&token=" + urlToken.encodeURLParameter()
 
     private fun url(path: String): String = baseUrl + path
-
-    private fun nowMs(): Long = Clock.System.now().toEpochMilliseconds()
 
     private fun parseIsoMs(iso: String): Long? =
         runCatching { Instant.parse(iso).toEpochMilliseconds() }.getOrNull()

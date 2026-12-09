@@ -5,7 +5,6 @@ import { toast } from "sonner"
 import type { AvatarCrop } from "@/lib/api"
 import { playlistCoverUrl } from "@/lib/api"
 import type { Playlist } from "@/lib/types"
-import { cn } from "@/lib/utils"
 import { useLibraryStore } from "@/stores/library"
 import { AvatarCropDialog } from "@/components/music/AvatarCropDialog"
 
@@ -13,10 +12,8 @@ const MAX_BYTES = 8 * 1024 * 1024
 
 export function PlaylistCoverImage({
   playlist,
-  className,
 }: {
   playlist: Pick<Playlist, "id" | "coverVersion">
-  className?: string
 }) {
   const src = playlistCoverUrl(playlist)
   if (!src) return null
@@ -26,7 +23,7 @@ export function PlaylistCoverImage({
       alt=""
       draggable={false}
       loading="lazy"
-      className={cn("absolute inset-0 size-full object-cover", className)}
+      className="absolute inset-0 size-full object-cover"
     />
   )
 }

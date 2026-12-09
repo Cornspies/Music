@@ -1,7 +1,6 @@
 package server
 
 import (
-	"path/filepath"
 	"testing"
 )
 
@@ -70,17 +69,4 @@ func TestDeezerCoverAllowed(t *testing.T) {
 			t.Errorf("coverAllowed(%q) = true, want false", u)
 		}
 	}
-}
-
-func TestDeezerTempDir(t *testing.T) {
-	tempDataDir := t.TempDir()
-	dz := &deezerSource{
-		dataDir: tempDataDir,
-	}
-
-	expectedBase := filepath.Join(tempDataDir, "tmp")
-	if dz.dataDir != tempDataDir {
-		t.Errorf("expected dataDir %s, got %s", tempDataDir, dz.dataDir)
-	}
-	_ = expectedBase
 }

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -37,6 +38,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -54,7 +56,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.music.app.LocalAppModel
 import com.music.app.Screen
@@ -357,9 +358,9 @@ private fun SwitchRow(
 private fun ChangePasswordDialog(onDismiss: () -> Unit) {
     val model = LocalAppModel.current
     val scope = rememberCoroutineScope()
-    var current by remember { mutableStateOf("") }
-    var next by remember { mutableStateOf("") }
-    var confirm by remember { mutableStateOf("") }
+    val current = rememberTextFieldState()
+    val next = rememberTextFieldState()
+    val confirm = rememberTextFieldState()
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var done by remember { mutableStateOf(false) }
@@ -368,11 +369,14 @@ private fun ChangePasswordDialog(onDismiss: () -> Unit) {
 
     fun submit() {
         if (busy) return
-        if (next.length < minLength) {
+        val currentText = current.text.toString()
+        val nextText = next.text.toString()
+        val confirmText = confirm.text.toString()
+        if (nextText.length < minLength) {
             error = "New password must be at least $minLength characters."
             return
         }
-        if (next != confirm) {
+        if (nextText != confirmText) {
             error = "New passwords don't match."
             return
         }
@@ -380,7 +384,7 @@ private fun ChangePasswordDialog(onDismiss: () -> Unit) {
             busy = true
             error = null
             try {
-                model.api.changePassword(current, next)
+                model.api.changePassword(currentText, nextText)
                 done = true
             } catch (e: Exception) {
                 error = friendlyError(e)
@@ -398,31 +402,22 @@ private fun ChangePasswordDialog(onDismiss: () -> Unit) {
                 Text("Other devices were signed out.")
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = current,
-                        onValueChange = { current = it },
+                    OutlinedSecureTextField(
+                        state = current,
                         label = { Text("Current password") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next),
+                        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Next),
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    OutlinedTextField(
-                        value = next,
-                        onValueChange = { next = it },
+                    OutlinedSecureTextField(
+                        state = next,
                         label = { Text("New password") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next),
+                        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Next),
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    OutlinedTextField(
-                        value = confirm,
-                        onValueChange = { confirm = it },
+                    OutlinedSecureTextField(
+                        state = confirm,
                         label = { Text("Confirm new password") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     error?.let {
@@ -436,7 +431,7 @@ private fun ChangePasswordDialog(onDismiss: () -> Unit) {
                 TextButton(onClick = onDismiss) { Text("Done") }
             } else {
                 TextButton(
-                    enabled = !busy && current.isNotBlank() && next.isNotBlank() && confirm.isNotBlank(),
+                    enabled = !busy && current.text.isNotBlank() && next.text.isNotBlank() && confirm.text.isNotBlank(),
                     onClick = { submit() },
                 ) {
                     if (busy) {
@@ -459,7 +454,7 @@ private fun RenameAccountDialog(onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     val currentName = model.user?.username.orEmpty()
     var name by remember { mutableStateOf(currentName) }
-    var password by remember { mutableStateOf("") }
+    val password = rememberTextFieldState()
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var done by remember { mutableStateOf(false) }
@@ -481,13 +476,10 @@ private fun RenameAccountDialog(onDismiss: () -> Unit) {
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
+                    OutlinedSecureTextField(
+                        state = password,
                         label = { Text("Current password") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     error?.let {
@@ -501,13 +493,13 @@ private fun RenameAccountDialog(onDismiss: () -> Unit) {
                 TextButton(onClick = onDismiss) { Text("Done") }
             } else {
                 TextButton(
-                    enabled = !busy && changed && password.isNotBlank(),
+                    enabled = !busy && changed && password.text.isNotBlank(),
                     onClick = {
                         scope.launch {
                             busy = true
                             error = null
                             try {
-                                model.renameAccount(name.trim(), password)
+                                model.renameAccount(name.trim(), password.text.toString())
                                 done = true
                             } catch (e: Exception) {
                                 error = friendlyError(e)
@@ -535,7 +527,7 @@ private fun RenameAccountDialog(onDismiss: () -> Unit) {
 private fun DeleteAccountDialog(onDismiss: () -> Unit) {
     val model = LocalAppModel.current
     val scope = rememberCoroutineScope()
-    var password by remember { mutableStateOf("") }
+    val password = rememberTextFieldState()
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
@@ -548,13 +540,10 @@ private fun DeleteAccountDialog(onDismiss: () -> Unit) {
                     "Your uploads stay in the library. Your playlists, favorites and history are deleted. " +
                         "This can't be undone.",
                 )
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
+                OutlinedSecureTextField(
+                    state = password,
                     label = { Text("Current password") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 error?.let {
@@ -564,13 +553,13 @@ private fun DeleteAccountDialog(onDismiss: () -> Unit) {
         },
         confirmButton = {
             TextButton(
-                enabled = !busy && password.isNotBlank(),
+                enabled = !busy && password.text.isNotBlank(),
                 onClick = {
                     scope.launch {
                         busy = true
                         error = null
                         try {
-                            model.deleteAccount(password)
+                            model.deleteAccount(password.text.toString())
                         } catch (e: Exception) {
                             error = friendlyError(e)
                             busy = false

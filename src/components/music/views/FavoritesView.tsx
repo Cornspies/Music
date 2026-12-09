@@ -1,6 +1,6 @@
 "use client"
 
-import { Heart, Music2 } from "lucide-react"
+import { Heart } from "lucide-react"
 import { hashGradient, formatTotal } from "@/lib/format"
 import { useLibraryStore } from "@/stores/library"
 import { useUIStore } from "@/stores/ui"

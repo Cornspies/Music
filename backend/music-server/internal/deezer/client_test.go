@@ -203,7 +203,7 @@ func TestGetTrackDownloadURLFallback(t *testing.T) {
 				"SNG_ID": "2", "MD5_ORIGIN": md5Origin, "MEDIA_VERSION": "3",
 			},
 		}
-		u, q, err := c.GetTrackDownloadURL(ctx, data, QualityMP3_128, false)
+		u, q, err := c.GetTrackDownloadURL(ctx, data, QualityMP3_128)
 		if err != nil || u == "" || q != QualityMP3_128 {
 			t.Fatalf("GetTrackDownloadURL = %q, %q, %v", u, q, err)
 		}
@@ -217,7 +217,7 @@ func TestGetTrackDownloadURLFallback(t *testing.T) {
 			"SNG_ID":   "1",
 			"FALLBACK": map[string]any{"SNG_ID": "2", "TRACK_TOKEN": "tok"},
 		}
-		u, _, err := c.GetTrackDownloadURL(ctx, data, QualityMP3_128, false)
+		u, _, err := c.GetTrackDownloadURL(ctx, data, QualityMP3_128)
 		if err != nil || u != "https://cdns-proxy-a.dzcdn.net/stream" {
 			t.Fatalf("GetTrackDownloadURL = %q, %v", u, err)
 		}
@@ -231,7 +231,7 @@ func TestGetTrackDownloadURLFallback(t *testing.T) {
 			"SNG_ID":   "1",
 			"FALLBACK": map[string]any{"TRACK_TOKEN": "tok"},
 		}
-		if u, _, err := c.GetTrackDownloadURL(ctx, data, QualityMP3_128, false); err == nil {
+		if u, _, err := c.GetTrackDownloadURL(ctx, data, QualityMP3_128); err == nil {
 			t.Fatalf("resolved %q through a fallback with no SNG_ID", u)
 		}
 		if data["SNG_ID"] != "1" {
@@ -265,7 +265,7 @@ func TestGetMediaURLRefreshesExpiredSession(t *testing.T) {
 	c.licenseToken = "old"
 	ctx := context.Background()
 
-	u, q, ok := c.getMediaURL(ctx, "tok", QualityMP3_128, false)
+	u, q, ok := c.getMediaURL(ctx, "tok", QualityMP3_128)
 	if !ok || u != "https://cdns-proxy-a.dzcdn.net/s" || q != QualityMP3_128 {
 		t.Fatalf("getMediaURL = %q, %q, %v", u, q, ok)
 	}
@@ -280,7 +280,7 @@ func TestGetMediaURLRefreshesExpiredSession(t *testing.T) {
 	c.lastLogin = time.Time{}
 	logins.Store(0)
 	mediaCalls.Store(0)
-	if _, _, ok := c.getMediaURL(ctx, "tok", QualityMP3_128, false); ok {
+	if _, _, ok := c.getMediaURL(ctx, "tok", QualityMP3_128); ok {
 		t.Fatal("getMediaURL succeeded with a rejected license")
 	}
 	if logins.Load() != 1 || mediaCalls.Load() != 1 {
@@ -288,7 +288,7 @@ func TestGetMediaURLRefreshesExpiredSession(t *testing.T) {
 	}
 
 	for i := 0; i < 3; i++ {
-		c.getMediaURL(ctx, "tok", QualityMP3_128, false)
+		c.getMediaURL(ctx, "tok", QualityMP3_128)
 	}
 	if logins.Load() != 1 {
 		t.Errorf("logins during cooldown = %d, want 1", logins.Load())

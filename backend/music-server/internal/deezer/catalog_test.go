@@ -274,7 +274,7 @@ func TestGetAlbumInheritsAlbumMetadata(t *testing.T) {
 	if err != nil || len(album.Tracks) != 2 {
 		t.Fatalf("GetAlbum = %+v, %v", album, err)
 	}
-	if got := album.Tracks[0]; got.ReleaseDate != "2001-03-12" || got.Genre != "Electro" || got.Album != "Album" || got.AlbumID != 7 {
+	if got := album.Tracks[0]; got.ReleaseDate != "2001-03-12" || got.Genre != "Electro" || got.Album != "Album" {
 		t.Errorf("track 1 = %+v, want the album's date, genre and title", got)
 	}
 	if got := album.Tracks[1].ReleaseDate; got != "1999-01-01" {

@@ -13,7 +13,6 @@ import com.music.app.appContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
@@ -24,7 +23,6 @@ actual class PlayerController actual constructor() {
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
     private val pending = ArrayDeque<(MediaController) -> Unit>()
-    private var released = false
 
     actual var onEnded: (() -> Unit)? = null
     actual var onNext: (() -> Unit)? = null
@@ -87,15 +85,11 @@ actual class PlayerController actual constructor() {
     }
 
     private fun connect() {
-        if (released || controllerFuture != null) return
+        if (controllerFuture != null) return
         val token = SessionToken(appContext, ComponentName(appContext, PlaybackService::class.java))
         val future = MediaController.Builder(appContext, token).setListener(connectionListener).buildAsync()
         controllerFuture = future
         future.addListener({
-            if (released) {
-                runCatching { future.get().release() }
-                return@addListener
-            }
             val c = runCatching { future.get() }.getOrNull()
             if (c == null) {
                 if (controllerFuture === future) controllerFuture = null
@@ -161,18 +155,6 @@ actual class PlayerController actual constructor() {
     actual fun seekTo(sec: Double) {
         withController { it.seekTo((sec * 1000.0).toLong()) }
         _positionSec.value = sec
-    }
-
-    actual fun release() {
-        released = true
-        scope.cancel()
-        skipForward = null
-        skipBack = null
-        controller?.removeListener(listener)
-        controller?.release()
-        controller = null
-        controllerFuture?.let { MediaController.releaseFuture(it) }
-        controllerFuture = null
     }
 
     companion object {

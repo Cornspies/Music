@@ -369,9 +369,6 @@ fn fade_gain(pos: u64, len: u64, rising: bool) -> f32 {
 pub struct Output {
     stream: Stream,
     pub rate: u32,
-    pub channels: u16,
-    pub format: String,
-    pub device: String,
 }
 
 impl Output {
@@ -467,10 +464,6 @@ fn open_device(
     mixer: &Arc<Mutex<Mixer>>,
     notify: &Sender<Msg>,
 ) -> Result<Output, String> {
-    let name = device
-        .description()
-        .map(|d| d.to_string())
-        .unwrap_or_else(|_| "default".into());
     let supported = device
         .default_output_config()
         .map_err(|e| format!("the audio device can't play: {e}"))?;
@@ -507,13 +500,7 @@ fn open_device(
         };
         match built {
             Ok(stream) => {
-                return Ok(Output {
-                    stream,
-                    rate,
-                    channels,
-                    format: format.to_string(),
-                    device: name,
-                });
+                return Ok(Output { stream, rate });
             }
             Err(err) => last_error = err,
         }
@@ -599,9 +586,7 @@ mod tests {
         let (tx, _rx) = unbounded();
         let mixer = Arc::new(Mutex::new(Mixer::new(tx.clone())));
         let out = open(mixer, tx).expect("open audio output");
-        assert!(!out.device.is_empty());
         assert!(out.rate > 0);
-        assert!(out.channels > 0);
         out.play().expect("start stream");
         out.pause();
     }

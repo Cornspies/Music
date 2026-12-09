@@ -334,10 +334,6 @@ func lastLine(s string) string {
 	return s
 }
 
-type Waveform struct {
-	Peaks []int `json:"peaks"`
-}
-
 func (s *Server) handleTrackWaveform(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var raw, updatedAt string

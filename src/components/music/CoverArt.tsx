@@ -13,7 +13,6 @@ interface CoverArtProps {
   title?: string
   hasCover: boolean
   className?: string
-  iconClassName?: string
   initialsClassName?: string
   size?: CoverSize | "full"
   sizes?: string
@@ -32,7 +31,6 @@ export function CoverArt({
   title,
   hasCover,
   className,
-  iconClassName,
   initialsClassName,
   size = 128,
   sizes,
@@ -85,7 +83,7 @@ export function CoverArt({
           {initials}
         </span>
       ) : (
-        <Music2 className={cn("relative size-1/3 text-zinc-400/70", iconClassName)} />
+        <Music2 className="relative size-1/3 text-zinc-400/70" />
       )}
     </div>
   )

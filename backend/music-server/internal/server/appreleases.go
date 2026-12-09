@@ -197,7 +197,6 @@ func (s *Server) handleAppReleaseDownload(w http.ResponseWriter, r *http.Request
 	}
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
-	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "private, max-age=3600")
 	http.ServeContent(w, r, name, info.ModTime(), f)
 }

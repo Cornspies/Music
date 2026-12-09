@@ -54,7 +54,6 @@ export const TrackRow = memo(function TrackRow({ track, index, contextQueue, onR
       tabIndex={0}
       aria-label={`Play ${track.title} by ${track.artist || "unknown artist"}`}
       onDoubleClick={play}
-      data-selected={selected || undefined}
       onClick={(e) => {
         const mod = e.ctrlKey || e.metaKey
         if (isTouch()) {

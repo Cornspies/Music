@@ -136,8 +136,6 @@ class DownloadManager(
     val tracks: List<Track>
         get() = index.values.sortedBy { it.title.lowercase() }
 
-    val count: Int get() = index.size
-
     fun stateOf(trackId: String): DownloadState = when {
         index.containsKey(trackId) -> DownloadState.DONE
         else -> transient[trackId] ?: DownloadState.NONE
@@ -340,12 +338,11 @@ class DownloadManager(
         playlist: Playlist,
         tracks: List<Track>,
         keep: Boolean,
-        progress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ) {
         if (keep) {
             keptPlaylists[playlist.id] = true
             persistKept()
-            downloadPlaylist(playlist, tracks, progress)
+            downloadPlaylist(playlist, tracks)
         } else {
             keptPlaylists.remove(playlist.id)
             persistKept()
@@ -435,18 +432,16 @@ class DownloadManager(
         persistPlaylists()
     }
 
-    fun removePlaylist(playlistId: String, keepTracks: Boolean = false) {
+    fun removePlaylist(playlistId: String) {
         val ids = playlistTracks[playlistId].orEmpty()
         playlistIndex.remove(playlistId)
         playlistTracks = playlistTracks - playlistId
         if (keptPlaylists.remove(playlistId) != null) persistKept()
 
-        if (!keepTracks) {
-            val stillNeeded = playlistTracks.values.flatten().toSet()
-            val unneeded = ids.filter { it !in stillNeeded }
-            unneeded.forEach(::discard)
-            if (unneeded.isNotEmpty()) persist()
-        }
+        val stillNeeded = playlistTracks.values.flatten().toSet()
+        val unneeded = ids.filter { it !in stillNeeded }
+        unneeded.forEach(::discard)
+        if (unneeded.isNotEmpty()) persist()
         persistPlaylists()
     }
 

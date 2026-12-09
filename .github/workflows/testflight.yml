@@ -6,6 +6,9 @@
 #
 # The one-time setup (certificate, provisioning profile, API key, repository
 # secrets) is described under "TestFlight" in mobile/README.md.
+#
+# The actions are pinned to commits (the tag is in the comment), so a tag
+# that's moved later can't change what handles the signing certificate.
 name: TestFlight
 
 on:
@@ -16,13 +19,14 @@ permissions:
 
 jobs:
   upload:
-    runs-on: macos-15
+    # Xcode 27 and the iOS 27 SDK, which App Store Connect requires from April 2027.
+    runs-on: xcode-27
     timeout-minutes: 90
     defaults:
       run:
         working-directory: mobile/iosApp
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Fail in seconds rather than after a long build.
       - name: Check secrets
@@ -45,11 +49,11 @@ jobs:
           done
           exit $missing
 
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
-          # gradle/gradle-daemon-jvm.properties asks for JetBrains Runtime 21.
+          # gradle/gradle-daemon-jvm.properties asks for JetBrains Runtime 25.
           distribution: jetbrains
-          java-version: "21"
+          java-version: "25"
         env:
           # Its installer finds the version through the GitHub API.
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -59,16 +63,16 @@ jobs:
 
       # Shared with the simulator build in ios.yml.
       - name: Cache Kotlin/Native
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.konan
           key: konan-${{ runner.os }}-${{ hashFiles('mobile/gradle/libs.versions.toml') }}
 
-      # Third-party, in the job that handles the signing certificate: pinned
-      # to a commit, since a moved tag could run anything.
+      # Kotlin/Native warns about any Xcode newer than the one it was tested
+      # with (27.0 for Kotlin 2.5.0), so move this up together with Kotlin.
       - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
-          xcode-version: latest-stable
+          xcode-version: "27.0"
 
       - name: Install XcodeGen
         run: brew install xcodegen xcbeautify

@@ -18,8 +18,6 @@ import io.ktor.utils.io.jvm.javaio.toByteReadChannel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal actual val canUploadFromDevice: Boolean = true
-
 @Composable
 internal actual fun rememberAudioPickerLauncher(
     onPicked: (List<PickedAudio>) -> Unit,
@@ -76,8 +74,6 @@ internal actual fun PickedAudio.openChannel(): ByteReadChannel {
         ?: throw IllegalStateException("cannot read file")
     return input.toByteReadChannel()
 }
-
-internal actual val canPickImageFromDevice: Boolean = true
 
 internal actual val unplayableMimeTypes: Set<String> = emptySet()
 

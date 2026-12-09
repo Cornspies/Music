@@ -8,13 +8,13 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import com.music.app.ui.theme.Emerald
 
+private val RestColor = Color.White.copy(alpha = 0.22f)
+
 @Composable
 fun WaveformBar(
     peaks: List<Int>,
     fraction: Float,
     modifier: Modifier = Modifier,
-    playedColor: Color = Emerald,
-    restColor: Color = Color.White.copy(alpha = 0.22f),
 ) {
     if (peaks.isEmpty()) return
     Canvas(modifier) {
@@ -27,7 +27,7 @@ fun WaveformBar(
             val x = i * slot + (slot - barWidth) / 2f
             val y = (size.height - h) / 2f
             drawRoundRect(
-                color = if (x + barWidth / 2f <= playedUntil) playedColor else restColor,
+                color = if (x + barWidth / 2f <= playedUntil) Emerald else RestColor,
                 topLeft = Offset(x, y),
                 size = Size(barWidth, h),
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(barWidth / 2f),

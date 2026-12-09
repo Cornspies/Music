@@ -82,20 +82,6 @@ func EncryptDownloadURL(md5Origin string, qualityCode int, trackID, mediaVersion
 	return fmt.Sprintf("https://e-cdns-proxy-%s.dzcdn.net/mobile/1/%s", cdn, hexResult), nil
 }
 
-func DecryptBlowfishChunk(chunk, key []byte) ([]byte, error) {
-	if len(chunk)%8 != 0 {
-		return nil, errors.New("chunk size must be a multiple of 8")
-	}
-	cipherBlock, err := newBlowfishCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	mode := cipher.NewCBCDecrypter(cipherBlock, blowfishIV)
-	out := make([]byte, len(chunk))
-	mode.CryptBlocks(out, chunk)
-	return out, nil
-}
-
 type errTrackingReader struct {
 	r   io.Reader
 	err error

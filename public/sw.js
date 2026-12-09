@@ -18,9 +18,7 @@ const PRECACHE = [
 
 const STATIC_ASSETS = [
   "/manifest.webmanifest",
-  "/logo.svg",
   "/robots.txt",
-  "/favicon.ico",
 ]
 
 self.addEventListener("install", (event) => {

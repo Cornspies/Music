@@ -1,12 +1,11 @@
 package com.music.app.api
 
-import kotlinx.cinterop.BetaInteropApi
+import com.music.app.toByteArray
+import com.music.app.toNSData
 import kotlinx.cinterop.ExperimentalForeignApi
-import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
-import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.value
 import platform.CoreFoundation.CFDictionaryAddValue
 import platform.CoreFoundation.CFDictionaryCreateMutable
@@ -21,11 +20,9 @@ import platform.Foundation.CFBridgingRetain
 import platform.Foundation.NSBundle
 import platform.Foundation.NSData
 import platform.Foundation.NSUserDefaults
-import platform.Foundation.create
 import platform.Security.SecItemAdd
 import platform.Security.SecItemCopyMatching
 import platform.Security.SecItemDelete
-import platform.Security.errSecItemNotFound
 import platform.Security.errSecSuccess
 import platform.Security.kSecAttrAccessible
 import platform.Security.kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
@@ -37,7 +34,6 @@ import platform.Security.kSecMatchLimit
 import platform.Security.kSecMatchLimitOne
 import platform.Security.kSecReturnData
 import platform.Security.kSecValueData
-import platform.posix.memcpy
 
 internal actual val defaultBaseUrl: String by lazy {
     val host = (NSBundle.mainBundle.objectForInfoDictionaryKey("MusicHost") as? String)?.trim().orEmpty()
@@ -95,7 +91,7 @@ actual class TokenStore {
             val result = alloc<CFTypeRefVar>()
             val status = SecItemCopyMatching(query, result.ptr)
             CFBridgingRelease(query)
-            if (status == errSecItemNotFound || status != errSecSuccess) return@memScoped null
+            if (status != errSecSuccess) return@memScoped null
             val data = CFBridgingRelease(result.value) as? NSData ?: return@memScoped null
             data.toByteArray().decodeToString()
         }
@@ -111,15 +107,4 @@ actual class TokenStore {
         const val SERVICE = "com.music.app.session"
         const val ACCOUNT = "jwt"
     }
-}
-
-@OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
-private fun ByteArray.toNSData(): NSData =
-    if (isEmpty()) NSData() else usePinned { NSData.create(bytes = it.addressOf(0), length = size.toULong()) }
-
-@OptIn(ExperimentalForeignApi::class)
-private fun NSData.toByteArray(): ByteArray {
-    val size = length.toInt()
-    if (size == 0) return ByteArray(0)
-    return ByteArray(size).also { out -> out.usePinned { memcpy(it.addressOf(0), bytes, length) } }
 }

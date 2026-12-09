@@ -66,7 +66,7 @@ func (s *Server) handleCatalogArtistSongs(w http.ResponseWriter, r *http.Request
 	name := artist.Name
 
 	listers := []catalogSongLister{
-		{"deezer", func(ctx context.Context) ([]catalogHit, error) { return deezerArtistSongs(ctx, id, name) }},
+		{"deezer", func(ctx context.Context) ([]catalogHit, error) { return deezerArtistSongs(ctx, id) }},
 	}
 	if !discoverDisabled() {
 		if yt, ok := findSource("youtube").(songSearcher); ok {
@@ -219,7 +219,7 @@ func mergeCatalogSongs(lists [][]catalogHit) []CatalogSong {
 	return songs
 }
 
-func deezerArtistSongs(ctx context.Context, id, name string) ([]catalogHit, error) {
+func deezerArtistSongs(ctx context.Context, id string) ([]catalogHit, error) {
 	hits := []catalogHit{}
 	add := func(t dzpubTrack, album dzpubAlbum) {
 		c := catalogTrackFrom(t)

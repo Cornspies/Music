@@ -117,7 +117,7 @@ type libraryEntry struct {
 type songLibrary map[string][]*libraryEntry
 
 func (s *Server) loadSongLibrary(userID string) (songLibrary, error) {
-	rows, err := s.db.Query(`SELECT t.id, t.title, t.artist, t.duration FROM tracks t WHERE `+sameLibrary("t.user_id"), userID)
+	rows, err := s.db.Query(`SELECT t.id, t.title, t.artist, t.duration FROM tracks t WHERE `+sameLibrary(), userID)
 	if err != nil {
 		return nil, err
 	}

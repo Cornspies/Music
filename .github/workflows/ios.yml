@@ -5,6 +5,9 @@
 #
 # macOS minutes cost 10x Linux minutes, so this runs only by hand from the
 # Actions tab.
+#
+# The actions are pinned to commits (the tag is in the comment), so a tag
+# that's moved later can't change what runs here.
 name: iOS
 
 on:
@@ -19,19 +22,20 @@ concurrency:
 
 jobs:
   simulator:
-    runs-on: macos-15
+    # The same Xcode 27 runner as testflight.yml.
+    runs-on: xcode-27
     timeout-minutes: 60
     defaults:
       run:
         working-directory: mobile
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
-          # gradle/gradle-daemon-jvm.properties asks for JetBrains Runtime 21.
+          # gradle/gradle-daemon-jvm.properties asks for JetBrains Runtime 25.
           distribution: jetbrains
-          java-version: "21"
+          java-version: "25"
         env:
           # Its installer finds the version through the GitHub API.
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -41,15 +45,16 @@ jobs:
 
       # The Kotlin/Native toolchain is a large download; keep it between runs.
       - name: Cache Kotlin/Native
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.konan
           key: konan-${{ runner.os }}-${{ hashFiles('mobile/gradle/libs.versions.toml') }}
 
-      # Third-party: pinned to a commit, since a moved tag could run anything.
+      # Kotlin/Native warns about any Xcode newer than the one it was tested
+      # with (27.0 for Kotlin 2.5.0), so move this up together with Kotlin.
       - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
-          xcode-version: latest-stable
+          xcode-version: "27.0"
 
       - name: Install XcodeGen
         run: brew install xcodegen xcbeautify
@@ -73,8 +78,8 @@ jobs:
             build | xcbeautify --renderer github-actions
 
       - name: Upload the simulator app
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Music-iOS-simulator
-          path: mobile/iosApp/build/Build/Products/Debug-iphonesimulator/Music.app
+          path: "mobile/iosApp/build/Build/Products/Debug-iphonesimulator/Music Player.app"
           if-no-files-found: error

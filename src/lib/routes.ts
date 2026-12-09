@@ -2,7 +2,7 @@
 
 import type { View } from "@/stores/ui"
 
-export interface Route {
+interface Route {
   view: View
   arg: string | null
 }

@@ -65,14 +65,14 @@ function Title({ children }: { children: React.ReactNode }) {
   )
 }
 
-function GuestStepper({ value, onChange, disabled }: { value: number; onChange: (n: number) => void; disabled?: boolean }) {
+function GuestStepper({ value, onChange }: { value: number; onChange: (n: number) => void }) {
   return (
     <div className="flex items-center gap-1">
       <Button
         variant="ghost"
         size="icon"
         aria-label="Fewer people"
-        disabled={disabled || value <= 1}
+        disabled={value <= 1}
         onClick={() => onChange(value - 1)}
         className="size-8 rounded-md border border-zinc-800 text-zinc-300"
       >
@@ -85,7 +85,7 @@ function GuestStepper({ value, onChange, disabled }: { value: number; onChange: 
         variant="ghost"
         size="icon"
         aria-label="More people"
-        disabled={disabled || value >= MAX_LISTEN_GUESTS}
+        disabled={value >= MAX_LISTEN_GUESTS}
         onClick={() => onChange(value + 1)}
         className="size-8 rounded-md border border-zinc-800 text-zinc-300"
       >

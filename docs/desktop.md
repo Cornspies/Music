@@ -18,9 +18,9 @@ binary.
 
 - [Rust](https://rustup.rs) (stable) and [Bun](https://bun.sh).
 - Linux libraries:
-  - Arch: `webkit2gtk-4.1 base-devel openssl librsvg xdotool alsa-lib dbus`
-  - Debian / Ubuntu: `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libasound2-dev libdbus-1-dev build-essential file`
-  - Fedora: `webkit2gtk4.1-devel openssl-devel libappindicator-gtk3-devel librsvg2-devel libxdo-devel alsa-lib-devel dbus-devel`
+  - Arch: `webkit2gtk-4.1 base-devel librsvg alsa-lib dbus`
+  - Debian / Ubuntu: `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev libdbus-1-dev build-essential file`
+  - Fedora: `webkit2gtk4.1-devel libappindicator-gtk3-devel librsvg2-devel alsa-lib-devel dbus-devel`
     and the `c-development` group
 - Windows: the Visual Studio Build Tools with "Desktop development with C++".
   WebView2 is part of Windows 10 and 11; the installer fetches it elsewhere.

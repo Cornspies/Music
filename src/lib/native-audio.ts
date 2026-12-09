@@ -15,11 +15,11 @@ type NativeEvent =
   | { type: "media"; action: MediaAction; position: number | null }
   | { type: "preview"; state: PreviewState }
 
-export type MediaAction = "play" | "pause" | "toggle" | "next" | "previous" | "seekBy" | "seekTo"
+type MediaAction = "play" | "pause" | "toggle" | "next" | "previous" | "seekBy" | "seekTo"
 
-export type PreviewState = "playing" | "ended" | "error"
+export type PreviewState = "ended" | "error"
 
-export interface Loaded {
+interface Loaded {
   id: number
   track: Track
 }
@@ -196,7 +196,6 @@ export class NativeAudioEngine implements Engine {
       return
     }
     if (event.type === "preview") {
-      if (event.state === "playing") return
       const done = this.previewDone
       this.previewDone = null
       done?.(event.state)

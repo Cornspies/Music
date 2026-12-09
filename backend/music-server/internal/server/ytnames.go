@@ -427,7 +427,7 @@ func (s *Server) videoNames(ctx context.Context, userID string, v videoNames) (a
 const knownArtistMinTracks = 2
 
 func (s *Server) knownArtistLookup(userID string) func(string) bool {
-	rows, err := s.db.Query(`SELECT t.artist, COUNT(*) FROM tracks t WHERE `+sameLibrary("t.user_id")+` GROUP BY t.artist`, userID)
+	rows, err := s.db.Query(`SELECT t.artist, COUNT(*) FROM tracks t WHERE `+sameLibrary()+` GROUP BY t.artist`, userID)
 	if err != nil {
 		return nil
 	}

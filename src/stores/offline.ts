@@ -28,7 +28,6 @@ interface OfflineState {
   bytesUsed: number
   jobs: Record<string, DownloadJob>
   offline: boolean
-  initialized: boolean
   init: () => Promise<void>
   download: (track: Track, refresh?: boolean) => Promise<void>
   cancel: (id: string) => void
@@ -51,15 +50,11 @@ export const useOfflineStore = create<OfflineState>()((set, get) => ({
   bytesUsed: 0,
   jobs: {},
   offline: false,
-  initialized: false,
 
   init: async () => {
-    if (!get().supported) {
-      set({ initialized: true })
-      return
-    }
+    if (!get().supported) return
     const [tracks, bytesUsed] = await Promise.all([listOfflineTracks(), offlineBytesUsed()])
-    set({ tracks, ids: new Set(tracks.map((t) => t.id)), bytesUsed, initialized: true })
+    set({ tracks, ids: new Set(tracks.map((t) => t.id)), bytesUsed })
   },
 
   download: async (track, refresh = false) => {

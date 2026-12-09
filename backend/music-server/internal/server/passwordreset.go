@@ -40,10 +40,7 @@ func (s *Server) createPasswordReset(userID, createdBy string) (*PasswordReset, 
 	if err != nil {
 		return nil, err
 	}
-	code, err := newInviteCode()
-	if err != nil {
-		return nil, err
-	}
+	code := randomToken(18)
 	now := time.Now().UTC()
 	expires := now.Add(passwordResetTTL).Format(time.RFC3339)
 	tx, err := s.db.Begin()

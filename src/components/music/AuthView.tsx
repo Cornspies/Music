@@ -19,7 +19,7 @@ import {
 import { useAuthStore } from "@/stores/auth"
 import { pendingListenInvite } from "@/stores/listen"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 
@@ -127,7 +127,7 @@ export function AuthView() {
   const registrationOpen = (authConfig?.registrationOpen ?? true) || linkValid
   const inviteRequired = (authConfig?.inviteRequired ?? false) && !linkValid
 
-  const submit = async (e: React.FormEvent) => {
+  const submit = async (e: React.SubmitEvent) => {
     e.preventDefault()
     const uname = username.trim()
     if (choosesServer && !normalizedServer) {

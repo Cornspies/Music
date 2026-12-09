@@ -258,7 +258,6 @@ func serveArtwork(w http.ResponseWriter, r *http.Request, u string) {
 		return
 	}
 	w.Header().Set("Content-Type", ct)
-	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "private, max-age=86400")
 	w.Header().Set("Content-Length", strconv.Itoa(len(b)))
 	w.WriteHeader(http.StatusOK)
@@ -302,7 +301,7 @@ func resultQuery(r discoverResult) songQuery {
 
 func (s *Server) trackFromSource(viewerID, source, sourceID string) (string, bool) {
 	var id string
-	err := s.db.QueryRow(`SELECT t.id FROM tracks t WHERE t.source = ? AND t.source_id = ? AND `+sameLibrary("t.user_id"),
+	err := s.db.QueryRow(`SELECT t.id FROM tracks t WHERE t.source = ? AND t.source_id = ? AND `+sameLibrary(),
 		source, sourceID, viewerID).Scan(&id)
 	return id, err == nil
 }

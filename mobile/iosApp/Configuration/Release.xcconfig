@@ -1,4 +1,3 @@
-#include? "../../composeApp/xcode/Release.xcconfig"
 TEAM_ID =
 
 // Your server's domain, without https://, e.g. music.example.com. It becomes

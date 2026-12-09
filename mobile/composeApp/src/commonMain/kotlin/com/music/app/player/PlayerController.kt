@@ -33,6 +33,4 @@ expect class PlayerController() {
     fun currentPositionSec(): Double
 
     fun wantsToPlay(): Boolean
-
-    fun release()
 }

@@ -21,7 +21,7 @@ val musicHost = (project.findProperty("musicHost") as String?)?.trim().orEmpty()
 
 android {
     namespace = "com.music.app.android"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
 
     defaultConfig {
         applicationId = "com.cornspies.music"

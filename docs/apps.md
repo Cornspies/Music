@@ -27,6 +27,3 @@ The application ID `com.cornspies.music`, the Apple team ID in
 `public/.well-known/apple-app-site-association` and the signing fingerprints
 in `public/.well-known/assetlinks.json` belong to the original author. If you
 publish your own builds, change them to yours.
-
-The privacy page says no policy has been published until you set
-`MUSIC_OPERATOR` and `MUSIC_CONTACT` in `.env`.

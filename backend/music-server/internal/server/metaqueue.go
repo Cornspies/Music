@@ -42,18 +42,13 @@ func retryDelay(attempt int) time.Duration {
 }
 
 type metadataJob struct {
-	TrackID      string
 	State        string
 	Reason       string
-	RequestedBy  string
 	Attempts     int
 	NotBefore    time.Time
-	CreatedAt    time.Time
-	FinishedAt   time.Time
 	AppliedID    string
 	Candidates   []scoredCandidate
 	Partial      bool
-	LastError    string
 	CoverApplied bool
 }
 
@@ -149,17 +144,15 @@ func (s *Server) enqueueMetadataLookup(trackID, reason, requestedBy string) erro
 
 func (s *Server) loadMetadataJob(trackID string) (*metadataJob, error) {
 	var j metadataJob
-	var notBefore, created, finished, cands string
+	var notBefore, cands string
 	var partial, coverApplied int
-	err := s.db.QueryRow(`SELECT track_id, state, reason, requested_by, attempts, not_before, created_at, finished_at, applied_id, candidates_json, partial, last_error, cover_applied
+	err := s.db.QueryRow(`SELECT state, reason, attempts, not_before, applied_id, candidates_json, partial, cover_applied
 		FROM metadata_jobs WHERE track_id = ?`, trackID).
-		Scan(&j.TrackID, &j.State, &j.Reason, &j.RequestedBy, &j.Attempts, &notBefore, &created, &finished, &j.AppliedID, &cands, &partial, &j.LastError, &coverApplied)
+		Scan(&j.State, &j.Reason, &j.Attempts, &notBefore, &j.AppliedID, &cands, &partial, &coverApplied)
 	if err != nil {
 		return nil, err
 	}
 	j.NotBefore, _ = time.Parse(time.RFC3339, notBefore)
-	j.CreatedAt, _ = time.Parse(time.RFC3339, created)
-	j.FinishedAt, _ = time.Parse(time.RFC3339, finished)
 	j.Candidates = unmarshalCandidates(cands)
 	j.Partial = partial == 1
 	j.CoverApplied = coverApplied == 1

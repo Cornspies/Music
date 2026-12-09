@@ -136,7 +136,7 @@ export async function offlineBytesUsed(): Promise<number> {
   return total
 }
 
-export type DownloadProgress = (loaded: number, total: number) => void
+type DownloadProgress = (loaded: number, total: number) => void
 
 export async function downloadTrackOffline(
   track: Track,

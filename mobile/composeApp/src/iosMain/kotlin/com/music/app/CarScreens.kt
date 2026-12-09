@@ -7,11 +7,8 @@ import com.music.app.api.Track
 import com.music.app.state.AppModel
 import com.music.app.state.RepeatMode
 import com.music.app.state.ShuffleMode
-import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
-import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.useContents
-import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,15 +25,13 @@ import platform.CarPlay.CPListItemAccessoryTypeDisclosureIndicator
 import platform.CarPlay.CPListItemPlayingIndicatorLocationTrailing
 import platform.CarPlay.CPListSection
 import platform.CarPlay.CPListTemplate
+import platform.CarPlay.CPNowPlayingImageButton
 import platform.CarPlay.CPNowPlayingRepeatButton
-import platform.CarPlay.CPNowPlayingShuffleButton
 import platform.CarPlay.CPNowPlayingTemplate
 import platform.CarPlay.CPTabBarTemplate
 import platform.CarPlay.CPTemplate
 import platform.CoreGraphics.CGRectMake
 import platform.CoreGraphics.CGSizeMake
-import platform.Foundation.NSData
-import platform.Foundation.create
 import platform.MediaPlayer.MPChangeRepeatModeCommandEvent
 import platform.MediaPlayer.MPChangeShuffleModeCommandEvent
 import platform.MediaPlayer.MPRemoteCommandCenter
@@ -45,9 +40,11 @@ import platform.MediaPlayer.MPRemoteCommandHandlerStatusSuccess
 import platform.MediaPlayer.MPRepeatType
 import platform.MediaPlayer.MPShuffleType
 import platform.UIKit.UIBezierPath
+import platform.UIKit.UIColor
 import platform.UIKit.UIGraphicsImageRenderer
 import platform.UIKit.UIGraphicsImageRendererFormat
 import platform.UIKit.UIImage
+import platform.UIKit.UIImageRenderingMode
 
 // The app on a car's screen. CarPlay can't show the phone's screens: an audio
 // app gets lists and a now-playing screen that the car draws itself. The Swift
@@ -107,9 +104,12 @@ private class CarSession(private val model: AppModel, private val controller: CP
     private val songPlaceholder = UIImage.systemImageNamed("music.note")
     private val playlistPlaceholder = UIImage.systemImageNamed("music.note.list")
 
-    // The car draws the shuffle and repeat buttons on its now-playing screen
-    // and shows them as the system's shuffle and repeat commands say, so the
-    // commands follow the app, and the car's own controls for them work too.
+    private val shuffleImage = shuffleGlyph(dot = false, coverScale)
+    private val noRepeatImage = shuffleGlyph(dot = true, coverScale)
+
+    // The car draws the repeat button on its now-playing screen and shows it
+    // as the system's repeat command says, so the commands follow the app, and
+    // the car's own shuffle and repeat controls work too.
     private val commands = MPRemoteCommandCenter.sharedCommandCenter()
     private val shuffleTarget = commands.changeShuffleModeCommand.addTargetWithHandler { event ->
         val type = (event as? MPChangeShuffleModeCommandEvent)?.shuffleType
@@ -172,9 +172,15 @@ private class CarSession(private val model: AppModel, private val controller: CP
         }
         scope.launch {
             // Greyed out while listening together, as on the phone.
-            snapshotFlow { model.listen.active }.collect { together ->
+            snapshotFlow { model.listen.active to model.shuffleMode }.collect { (together, shuffle) ->
+                val shuffleButton = CPNowPlayingImageButton(
+                    image = if (shuffle == ShuffleMode.NO_REPEAT) noRepeatImage else shuffleImage,
+                ) { _ ->
+                    if (!model.listen.active) model.cycleShuffle()
+                }
+                shuffleButton.selected = shuffle != ShuffleMode.OFF && !together
                 val buttons = listOf(
-                    CPNowPlayingShuffleButton { _ -> setShuffle(!model.shuffle) },
+                    shuffleButton,
                     CPNowPlayingRepeatButton { _ ->
                         setRepeat(
                             when (model.repeatMode) {
@@ -334,8 +340,8 @@ private class CarSession(private val model: AppModel, private val controller: CP
         }
     }
 
-    // The phone's shuffle button steps through off, on, and on without
-    // repeats. The car's is on or off, and on is the phone's first step.
+    // The car's own shuffle control and Siri only say on or off; on is the
+    // phone's first step.
     private fun setShuffle(on: Boolean) {
         if (model.listen.active || on == model.shuffle) return
         model.setShuffleMode(if (on) ShuffleMode.RANDOM else ShuffleMode.OFF)
@@ -358,11 +364,27 @@ private class CarSession(private val model: AppModel, private val controller: CP
     private fun songCount(count: Int) = if (count == 1) "1 song" else "$count songs"
 }
 
-@OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
+@OptIn(ExperimentalForeignApi::class)
 private fun image(bytes: ByteArray): UIImage? {
     if (bytes.isEmpty()) return null
-    val data = bytes.usePinned { NSData.create(bytes = it.addressOf(0), length = bytes.size.toULong()) }
-    return UIImage.imageWithData(data)
+    return UIImage.imageWithData(bytes.toNSData())
+}
+
+@OptIn(ExperimentalForeignApi::class)
+private fun shuffleGlyph(dot: Boolean, displayScale: Double): UIImage {
+    val symbol = UIImage.systemImageNamed("shuffle") ?: return UIImage()
+    val (width, height) = symbol.size.useContents { width to height }
+    val side = height * 0.3
+    val format = UIGraphicsImageRendererFormat.preferredFormat().apply { scale = displayScale }
+    return UIGraphicsImageRenderer(size = CGSizeMake(width + 2 * side, height + 2 * side), format = format)
+        .imageWithActions { _ ->
+            symbol.drawInRect(CGRectMake(side, side, width, height))
+            if (dot) {
+                UIColor.blackColor.setFill()
+                UIBezierPath.bezierPathWithOvalInRect(CGRectMake(side + width, 0.0, side, side)).fill()
+            }
+        }
+        .imageWithRenderingMode(UIImageRenderingMode.UIImageRenderingModeAlwaysTemplate)
 }
 
 // Covers come at the server's sizes, the car's rows are far smaller. Cropped

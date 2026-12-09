@@ -25,7 +25,6 @@ type Server struct {
 	db      *database
 	secret  []byte
 	dataDir string
-	upDir   string
 	covDir  string
 	avaDir  string
 	listen  *listenHub
@@ -76,7 +75,7 @@ func New(dataDir string, opts Options) (*Server, error) {
 	}
 
 	srv := &Server{
-		db: db, secret: secret, dataDir: dataDir, upDir: upDir, covDir: covDir, avaDir: avaDir,
+		db: db, secret: secret, dataDir: dataDir, covDir: covDir, avaDir: avaDir,
 		listen: newListenHub(),
 	}
 	if opts.WebDir != "" {
@@ -437,9 +436,7 @@ func loadOrCreateSecret(path string) ([]byte, error) {
 		return b[:32], nil
 	}
 	buf := make([]byte, 32)
-	if _, err := rand.Read(buf); err != nil {
-		return nil, err
-	}
+	_, _ = rand.Read(buf)
 	hex := make([]byte, 64)
 	const digits = "0123456789abcdef"
 	for i, b := range buf {

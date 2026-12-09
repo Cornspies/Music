@@ -24,7 +24,6 @@ import androidx.compose.ui.unit.dp
 import com.music.app.LocalAppModel
 import com.music.app.Screen
 import com.music.app.PickedImage
-import com.music.app.canPickImageFromDevice
 import com.music.app.readBytes
 import com.music.app.rememberImagePickerLauncher
 import com.music.app.api.friendlyError
@@ -105,7 +104,7 @@ fun AvatarEditor(size: Dp = 96.dp) {
         Box(
             Modifier
                 .size(size)
-                .clickable(enabled = canPickImageFromDevice && !busy) { pickImage() },
+                .clickable(enabled = !busy) { pickImage() },
             contentAlignment = Alignment.Center,
         ) {
             UserAvatar(
@@ -120,10 +119,8 @@ fun AvatarEditor(size: Dp = 96.dp) {
             }
         }
         Row(horizontalArrangement = Arrangement.Center) {
-            if (canPickImageFromDevice) {
-                TextButton(onClick = { pickImage() }, enabled = !busy) {
-                    Text(if (user.hasAvatar) "Change picture" else "Choose picture")
-                }
+            TextButton(onClick = { pickImage() }, enabled = !busy) {
+                Text(if (user.hasAvatar) "Change picture" else "Choose picture")
             }
             if (user.hasAvatar) {
                 TextButton(
@@ -143,13 +140,6 @@ fun AvatarEditor(size: Dp = 96.dp) {
                     },
                 ) { Text("Remove", color = MaterialTheme.colorScheme.error) }
             }
-        }
-        if (!canPickImageFromDevice) {
-            Text(
-                "Use the website to set it",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
         error?.let {
             Text(

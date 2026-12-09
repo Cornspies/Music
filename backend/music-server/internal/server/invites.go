@@ -28,12 +28,10 @@ type Invite struct {
 	Status    string  `json:"status"`
 }
 
-func newInviteCode() (string, error) {
-	buf := make([]byte, 18)
-	if _, err := rand.Read(buf); err != nil {
-		return "", err
-	}
-	return base64.RawURLEncoding.EncodeToString(buf), nil
+func randomToken(n int) string {
+	buf := make([]byte, n)
+	_, _ = rand.Read(buf)
+	return base64.RawURLEncoding.EncodeToString(buf)
 }
 
 func inviteStatus(inv *Invite, now time.Time) string {
@@ -174,11 +172,7 @@ func (s *Server) handleAdminCreateInvite(w http.ResponseWriter, r *http.Request)
 	if len(note) > 80 {
 		note = note[:80]
 	}
-	code, err := newInviteCode()
-	if err != nil {
-		s.internalErr(w, "invite code", err)
-		return
-	}
+	code := randomToken(18)
 	now := time.Now().UTC()
 	if _, err := s.db.Exec(`INSERT INTO invites (code, note, created_by, created_at, expires_at) VALUES (?,?,?,?,?)`,
 		code, note, u.ID, now.Format(time.RFC3339), now.Add(time.Duration(hours)*time.Hour).Format(time.RFC3339)); err != nil {

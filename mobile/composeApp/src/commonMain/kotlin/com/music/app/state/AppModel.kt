@@ -3,6 +3,7 @@ package com.music.app.state
 import com.music.app.appVersionName
 import com.music.app.whatsNew
 import com.music.app.clearMediaCaches
+import com.music.app.nowMs
 import com.music.app.api.AppRelease
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -56,11 +57,9 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.random.Random
-import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.DurationUnit
-import kotlin.time.ExperimentalTime
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
@@ -311,7 +310,7 @@ class AppModel(
         scope.launch {
             while (true) {
                 if (user != null && !offlineMode && api.mediaTokenNeedsRefresh) {
-                    runCatching { api.refreshMediaToken() }
+                    try { api.refreshMediaToken() } catch (_: Exception) {}
                 }
                 delay(MEDIA_TOKEN_CHECK_INTERVAL_MS.milliseconds)
             }
@@ -468,7 +467,7 @@ class AppModel(
         api.clearMediaToken()
         if (!keepOfflineData) {
             downloads.clearForLogout()
-            scope.launch { runCatching { clearMediaCaches() } }
+            scope.launch { try { clearMediaCaches() } catch (_: Exception) {} }
         }
         offlineMode = false
         serverDown = null
@@ -496,7 +495,7 @@ class AppModel(
         backStack.clear()
         backStack.add(Screen.Home)
         scope.launch {
-            if (!offlineMode) runCatching { api.refreshMediaToken() }
+            if (!offlineMode) try { api.refreshMediaToken() } catch (_: Exception) {}
             refreshAll()
             if (offlineMode || !listen.restore()) restorePlayback()
             if (!offlineMode) downloads.syncAll()
@@ -578,7 +577,7 @@ class AppModel(
     fun setLibrarySort(sort: String) {
         if (sort !in LIBRARY_SORTS) return
         loadLibrary(sort)
-        scope.launch { runCatching { api.saveUserPref("librarySort", sort) } }
+        scope.launch { try { api.saveUserPref("librarySort", sort) } catch (_: Exception) {} }
     }
 
     private suspend fun loadLibraryInternal(sort: String) {
@@ -610,7 +609,7 @@ class AppModel(
 
     private fun refreshMediaTokenIfDue() {
         if (user == null || offlineMode || !api.mediaTokenNeedsRefresh) return
-        scope.launch { runCatching { api.refreshMediaToken() } }
+        scope.launch { try { api.refreshMediaToken() } catch (_: Exception) {} }
     }
 
     private fun noteFailure(e: Exception): Boolean {
@@ -648,7 +647,7 @@ class AppModel(
             downloads.cacheUser(user!!)
             offlineMode = false
             serverDown = null
-            runCatching { api.refreshMediaToken() }
+            try { api.refreshMediaToken() } catch (_: Exception) {}
             refreshAll()
         } catch (e: Exception) {
             if (e is ApiException && e.status == 401) {
@@ -1038,7 +1037,7 @@ class AppModel(
 
     fun cancelImport(id: String) {
         scope.launch {
-            runCatching { api.cancelImport(id) }
+            try { api.cancelImport(id) } catch (_: Exception) {}
             loadImports()
         }
     }
@@ -1104,12 +1103,6 @@ class AppModel(
         if (playlistDetail?.id == playlistId) loadPlaylistInternal(playlistId)
         loadPlaylistsInternal()
         return result
-    }
-
-    suspend fun addTrackToPlaylist(playlistId: String, trackId: String) {
-        api.addPlaylistTrack(playlistId, trackId)
-        loadPlaylistInternal(playlistId)
-        loadPlaylists()
     }
 
     fun removeTrackFromPlaylist(playlistId: String, trackId: String) {
@@ -1218,7 +1211,7 @@ class AppModel(
             },
         )
         contextPrefs = contextPrefs + (context to pref)
-        scope.launch { runCatching { api.savePlaybackPref(pref) } }
+        scope.launch { try { api.savePlaybackPref(pref) } catch (_: Exception) {} }
     }
 
     private fun startCurrent() {
@@ -1286,9 +1279,6 @@ class AppModel(
     fun lyricsFor(track: Track): Lyrics? = lyrics[track.id]
 
     private val lyricsMissAt = mutableMapOf<String, Long>()
-
-    @OptIn(ExperimentalTime::class)
-    private fun nowMs(): Long = Clock.System.now().toEpochMilliseconds()
 
     fun loadLyrics(track: Track) {
         if (offlineMode) {

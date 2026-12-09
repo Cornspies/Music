@@ -9,7 +9,7 @@ use ureq::Agent;
 
 use super::decode::{self, DecodeJob, Decoder, SlotShared};
 use super::output::{self, MixSlot, Mixer, Output};
-use super::{Emitter, Event, Info, Msg, Snapshot};
+use super::{Emitter, Event, Msg, Snapshot};
 use crate::media;
 
 const BUFFER_SECONDS: u32 = 2;
@@ -43,8 +43,6 @@ pub struct Engine {
     next: Option<Track>,
     playing: bool,
     paused: bool,
-    volume: f32,
-    muted: bool,
     crossfade: f64,
     idle_since: Option<Instant>,
     last_tick: Instant,
@@ -70,8 +68,6 @@ impl Engine {
             next: None,
             playing: false,
             paused: true,
-            volume: 1.0,
-            muted: false,
             crossfade: 0.0,
             idle_since: None,
             last_tick: Instant::now(),
@@ -125,10 +121,7 @@ impl Engine {
             Msg::Pause => self.pause(),
             Msg::Seek(position) => self.seek(position),
             Msg::Volume { volume, muted } => {
-                self.volume = volume.clamp(0.0, 1.0);
-                self.muted = muted;
-                let level = if muted { 0.0 } else { self.volume };
-                self.mixer().volume = level;
+                self.mixer().volume = if muted { 0.0 } else { volume.clamp(0.0, 1.0) };
             }
             Msg::Gains { current, next } => {
                 if let Some(track) = self.current.as_mut() {
@@ -151,16 +144,6 @@ impl Engine {
                 self.mixer().crossfade_frames = frames;
             }
             Msg::Stop => self.stop(),
-            Msg::Info(reply) => {
-                let info = self.output.as_ref().map(|o| Info {
-                    device: o.device.clone(),
-                    sample_rate: o.rate,
-                    channels: o.channels,
-                    format: o.format.clone(),
-                    playing: self.playing,
-                });
-                let _ = reply.send(info);
-            }
             Msg::Snapshot(reply) => {
                 let rate = f64::from(self.rate);
                 let duration = self.current.as_ref().and_then(|track| {
@@ -598,9 +581,6 @@ impl Engine {
             let _ = output.play();
         }
         self.idle_since = None;
-        self.emit(Event::Preview {
-            state: "playing".into(),
-        });
     }
 
     fn cancel_preview(&mut self) {

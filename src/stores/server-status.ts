@@ -38,7 +38,7 @@ export function serverDownFrom(status: number, data: unknown): ServerDown | null
 }
 
 // "21:30", or "Saturday, Oct 24, 21:30" when it isn't today.
-export function backAround(until: string | undefined): string | null {
+function backAround(until: string | undefined): string | null {
   if (!until) return null
   const at = new Date(until)
   if (Number.isNaN(at.getTime())) return null

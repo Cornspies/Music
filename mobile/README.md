@@ -28,12 +28,13 @@ running natively on both platforms:
 
 ## Prerequisites
 
-- **JetBrains Runtime 21** for Gradle, as `gradle/gradle-daemon-jvm.properties`
-  asks; Gradle downloads it if it isn't installed. Other Java 21 builds don't
+- **JetBrains Runtime 25** for Gradle, as `gradle/gradle-daemon-jvm.properties`
+  asks; Gradle downloads it if it isn't installed. Other Java 25 builds don't
   count: some lack `jlink`, which the Android build needs (VS Code's Java
   extension ships one).
-- **Android Studio Otter 3+** (or plain Gradle 9.7+ with the Android SDK; compileSdk 37)
-- **Xcode 15+** with an active command-line tools selection (iOS builds only).
+- **Android Studio Otter 3+** (or plain Gradle 9.7+ with the Android SDK; compileSdk 37.2)
+- **Xcode 27+** with an active command-line tools selection (iOS builds only;
+  App Store Connect requires it for uploads from April 2027).
   Simulator builds are Apple-silicon only (`iosSimulatorArm64`): Compose
   Multiplatform no longer ships `iosX64` artifacts.
 - The **Music Go backend running** (see `../backend/music-server`)
@@ -102,7 +103,8 @@ Notes:
 On a car's screen the iOS app shows four tabs (Library, Playlists, Favorites,
 Downloads), with covers, and the car's own now-playing screen, with shuffle and
 repeat buttons. Tapping a song plays it and queues the list it is in; each list
-starts with **Shuffle**.
+starts with **Shuffle**. The shuffle button steps through off, shuffle and
+shuffle without repeats, as on the phone, with the same dot for the last.
 
 - The screens are in `composeApp/src/iosMain/kotlin/com/music/app/CarScreens.kt`;
   `iosApp/iosApp/CarPlaySceneDelegate.swift` hands them the car's interface,
@@ -172,9 +174,6 @@ This needs nothing on the server or in the build.
 ### Android
 
 ```bash
-# generate the gradle wrapper jar if missing (one-time)
-gradle wrapper --gradle-version 9.7.1
-
 # build the debug APK
 ./gradlew :androidApp:assembleDebug
 # → androidApp/build/outputs/apk/debug/androidApp-debug.apk
@@ -305,7 +304,7 @@ One-time setup — a browser and a few `openssl` commands, no Mac needed:
    `.mobileprovision`.
 4. **App record.** In [App Store Connect](https://appstoreconnect.apple.com/apps),
    + → New App: iOS, the bundle ID from step 1, any SKU, and a name that is
-   still free on the App Store (it needn't match the home-screen name "Music").
+   still free on the App Store (it needn't match the home-screen name "Music Player").
 5. **API key.** App Store Connect → Users and Access → Integrations → App
    Store Connect API → Team Keys → +, with any name and the **App Manager**
    role (the first visit asks you to enable API access). The workflow logs in
@@ -393,7 +392,7 @@ androidApp/                       # Android application shell: applicationId, ve
 composeApp/src/                   # everything else, as a Kotlin Multiplatform library (Android library + iOS framework)
 ├── commonMain/kotlin/com/music/app/
 │   ├── App.kt                    # root composable + navigation + bottom tabs
-│   ├── Platform.kt               # expect: file picker / canUpload / readBytes
+│   ├── Platform.kt               # expect: file picker / readBytes
 │   ├── api/                      # Ktor ApiClient, @Serializable models, TokenStore expect
 │   ├── state/AppModel.kt         # single observable state holder (auth, data, player queue)
 │   ├── state/ListenTogether.kt   # listening sessions: follows the server's timeline, sends controls
@@ -406,7 +405,7 @@ iosApp/                           # SwiftUI app shell + XcodeGen spec (project.y
 
 ## API
 
-The client talks to the Go backend documented in `../worklog.md` (API contract):
+The client talks to the Go backend (routes in `../backend/music-server/internal/server/server.go`):
 JWT bearer for JSON calls. Stream/cover/avatar URLs carry a short-lived,
 read-only **media token** (`GET /api/auth/media-token`, refreshed by the app)
 in `?token=` because media players can't send headers — a URL that ends up in

@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { toast } from "sonner"
 import { ListMusic, Loader2 } from "lucide-react"
 import { useUIStore } from "@/stores/ui"
@@ -9,7 +9,6 @@ import { Button } from "@/components/ui/button"
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -25,12 +24,13 @@ export function PlaylistDialog() {
 
   const [name, setName] = useState("")
   const [saving, setSaving] = useState(false)
+  const [prevDialog, setPrevDialog] = useState<typeof dialog | undefined>()
+  if (dialog !== prevDialog) {
+    setPrevDialog(dialog)
+    setName(dialog?.mode === "rename" ? dialog.name : "")
+  }
 
   const open = Boolean(dialog)
-
-  useEffect(() => {
-    setName(dialog?.mode === "rename" ? dialog.name : "")
-  }, [dialog])
 
   const submit = async () => {
     const trimmed = name.trim()

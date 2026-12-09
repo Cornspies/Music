@@ -35,7 +35,7 @@ More about each in [docs/features.md](docs/features.md).
 ## Quick install
 
 Download the server for your system from the
-[Releases](https://github.com/Cornspies/music-player/releases) page:
+[Releases](https://github.com/Cornspies/Music/releases) page:
 `Music-server-<version>-linux-amd64.tar.gz`, `…-linux-arm64.tar.gz` or
 `…-windows-amd64.zip`.
 

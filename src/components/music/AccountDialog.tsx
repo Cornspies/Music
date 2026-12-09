@@ -62,7 +62,7 @@ function RenameSection({ current }: { current: string }) {
   const [error, setError] = useState<string | null>(null)
   const changed = name.trim().toLowerCase() !== current && name.trim() !== ""
 
-  const save = async (e: React.FormEvent) => {
+  const save = async (e: React.SubmitEvent) => {
     e.preventDefault()
     if (!changed || busy) return
     setBusy(true)
@@ -126,7 +126,7 @@ function DeleteSection({ onDeleted }: { onDeleted: () => void }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const remove = async (e: React.FormEvent) => {
+  const remove = async (e: React.SubmitEvent) => {
     e.preventDefault()
     if (busy) return
     setBusy(true)

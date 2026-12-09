@@ -35,7 +35,7 @@ export const useListenStore = create<ListenStore>()((set) => ({
 }))
 
 export const MAX_LISTEN_GUESTS = 20
-export const MAX_LISTEN_QUEUE = 1000
+const MAX_LISTEN_QUEUE = 1000
 
 const SYNC_INTERVAL_MS = 3000
 

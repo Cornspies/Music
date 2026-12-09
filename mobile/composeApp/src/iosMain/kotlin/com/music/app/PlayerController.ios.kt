@@ -5,7 +5,6 @@ import kotlinx.cinterop.useContents
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import platform.AVFAudio.AVAudioSession
@@ -156,23 +155,12 @@ actual class PlayerController actual constructor() {
         publishNowPlaying(rate = if (_isPlaying.value) 1.0 else 0.0, elapsed = sec)
     }
 
-    actual fun release() {
-        scope.cancel()
-        NSNotificationCenter.defaultCenter.removeObserver(endObserver)
-        NSNotificationCenter.defaultCenter.removeObserver(rateObserver)
-        NSNotificationCenter.defaultCenter.removeObserver(interruptionObserver)
-        player.pause()
-        player.replaceCurrentItemWithPlayerItem(null)
-        MPNowPlayingInfoCenter.defaultCenter().nowPlayingInfo = null
-        clearWidgetState()
-    }
-
     private fun configureAudioSession() {
         val session = AVAudioSession.sharedInstance()
-        runCatching {
+        try {
             session.setCategory(AVAudioSessionCategoryPlayback, error = null)
             session.setActive(true, error = null)
-        }
+        } catch (_: Exception) {}
     }
 
     private fun setNowPlaying(info: NowPlayingInfo) {
@@ -243,11 +231,6 @@ actual class PlayerController actual constructor() {
         shared.setObject(info.title, forKey = "title")
         shared.setObject(info.artist, forKey = "artist")
         shared.setBool(true, forKey = "hasItem")
-    }
-
-    private fun clearWidgetState() {
-        val shared = NSUserDefaults(suiteName = WIDGET_APP_GROUP)
-        shared.setBool(false, forKey = "hasItem")
     }
 
     private companion object {

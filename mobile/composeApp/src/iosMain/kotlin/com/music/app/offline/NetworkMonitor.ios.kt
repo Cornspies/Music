@@ -13,7 +13,9 @@ import kotlin.concurrent.Volatile
 actual object NetworkMonitor {
     @Volatile private var expensive = false
 
-    private val monitor = nw_path_monitor_create().also { monitor ->
+    private val monitor = nw_path_monitor_create()
+
+    init {
         nw_path_monitor_set_update_handler(monitor) { path ->
             expensive = path != null && nw_path_is_expensive(path)
         }
@@ -21,8 +23,5 @@ actual object NetworkMonitor {
         nw_path_monitor_start(monitor)
     }
 
-    actual fun isMetered(): Boolean {
-        monitor.hashCode()
-        return expensive
-    }
+    actual fun isMetered(): Boolean = expensive
 }

@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Loader2, ZoomIn } from "lucide-react"
 import type { AvatarCrop } from "@/lib/api"
 import { cn } from "@/lib/utils"
@@ -25,40 +25,37 @@ interface Props {
 
 export function AvatarCropDialog({ file, busy, onCancel, onConfirm, shape = "circle" }: Props) {
   const square = shape === "square"
-  const [url, setUrl] = useState<string | null>(null)
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null)
   const [zoom, setZoom] = useState(1)
   const [offset, setOffset] = useState({ x: 0, y: 0 })
   const drag = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null)
 
-  useEffect(() => {
-    if (!file) {
-      setUrl(null)
-      return
-    }
-    const objectUrl = URL.createObjectURL(file)
-    setUrl(objectUrl)
+  const [prevFile, setPrevFile] = useState(file)
+  if (file !== prevFile) {
+    setPrevFile(file)
     setNatural(null)
     setZoom(1)
     setOffset({ x: 0, y: 0 })
-    return () => URL.revokeObjectURL(objectUrl)
-  }, [file])
+  }
+
+  const url = useMemo(() => (file ? URL.createObjectURL(file) : null), [file])
+  useEffect(() => {
+    if (!url) return
+    return () => URL.revokeObjectURL(url)
+  }, [url])
 
   const baseScale = natural ? FRAME / Math.min(natural.w, natural.h) : 1
   const drawnW = natural ? natural.w * baseScale * zoom : 0
   const drawnH = natural ? natural.h * baseScale * zoom : 0
 
-  const clamp = useCallback(
-    (next: { x: number; y: number }) => ({
-      x: Math.min(0, Math.max(FRAME - drawnW, next.x)),
-      y: Math.min(0, Math.max(FRAME - drawnH, next.y)),
-    }),
-    [drawnW, drawnH]
-  )
-
-  useEffect(() => {
-    setOffset((prev) => clamp(prev))
-  }, [clamp])
+  const clamp = (next: { x: number; y: number }, z = zoom) => {
+    const w = natural ? natural.w * baseScale * z : 0
+    const h = natural ? natural.h * baseScale * z : 0
+    return {
+      x: Math.min(0, Math.max(FRAME - w, next.x)),
+      y: Math.min(0, Math.max(FRAME - h, next.y)),
+    }
+  }
 
   const onPointerDown = (e: React.PointerEvent) => {
     ;(e.target as Element).setPointerCapture(e.pointerId)
@@ -133,7 +130,11 @@ export function AvatarCropDialog({ file, busy, onCancel, onConfirm, shape = "cir
               step={0.01}
               value={zoom}
               aria-label="Zoom"
-              onChange={(e) => setZoom(Number(e.target.value))}
+              onChange={(e) => {
+                const next = Number(e.target.value)
+                setZoom(next)
+                setOffset((prev) => clamp(prev, next))
+              }}
               className="h-1 w-full cursor-pointer appearance-none rounded-full bg-zinc-700 accent-emerald-500"
             />
           </div>

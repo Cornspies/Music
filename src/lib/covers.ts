@@ -1,4 +1,4 @@
-export const COVER_CACHE = "music-covers-v1"
+const COVER_CACHE = "music-covers-v1"
 
 const versions = new Map<string, string>()
 

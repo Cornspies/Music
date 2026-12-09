@@ -6,7 +6,6 @@
 # calls Gradle before the Swift sources compile.
 name: iosApp
 options:
-  bundleIdPrefix: com.cornspies.music
   deploymentTarget:
     iOS: "15.6"
   xcodeVersion: "16.0"

@@ -20,9 +20,9 @@ export function JumpLink({ label, onOpen }: { label: string; onOpen: () => void 
   )
 }
 
-export function ArtistLinks({ credit, fallback = "Unknown artist" }: { credit: string; fallback?: string }) {
+export function ArtistLinks({ credit }: { credit: string }) {
   const parts = artistParts(credit)
-  if (parts.length === 0) return <>{fallback}</>
+  if (parts.length === 0) return <>Unknown artist</>
   return (
     <>
       {parts.map((p, i) =>

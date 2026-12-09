@@ -11,7 +11,6 @@ interface EmptyStateProps {
   actionLabel?: string
   onAction?: () => void
   compact?: boolean
-  className?: string
 }
 
 export function EmptyState({
@@ -21,14 +20,12 @@ export function EmptyState({
   actionLabel,
   onAction,
   compact,
-  className,
 }: EmptyStateProps) {
   return (
     <div
       className={cn(
         "flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-zinc-800 bg-zinc-900/40 text-center",
-        compact ? "px-6 py-10" : "px-6 py-16",
-        className
+        compact ? "px-6 py-10" : "px-6 py-16"
       )}
     >
       <div className="flex size-14 items-center justify-center rounded-full bg-zinc-800/80 text-zinc-400">

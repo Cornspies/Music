@@ -15,7 +15,7 @@ const TOAST = "desktop-update"
 interface About {
   version: string
   bundle: string | null
-  selfUpdates?: boolean
+  selfUpdates: boolean
 }
 
 function dismissed(): string | null {

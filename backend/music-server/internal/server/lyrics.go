@@ -32,7 +32,7 @@ const (
 
 	lyricsMissTTL = 7 * 24 * time.Hour
 
-	lrclibUserAgent = "Music-SelfHosted-MusicPlayer/1.0 (https://github.com/cornspies/music-player)"
+	lrclibUserAgent = "Music-SelfHosted-MusicPlayer/1.0 (https://github.com/Cornspies/Music)"
 )
 
 var lrclibBase = "https://lrclib.net/api"

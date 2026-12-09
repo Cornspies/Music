@@ -17,6 +17,7 @@ mod window;
 use tauri::{Manager, RunEvent};
 
 fn main() {
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     #[cfg(target_os = "linux")]
     if std::env::var_os("WEBKIT_USE_SKIA_FOR_COMPOSITION").is_none() {
         unsafe { std::env::set_var("WEBKIT_USE_SKIA_FOR_COMPOSITION", "0") };
@@ -56,7 +57,6 @@ fn main() {
             audio::audio_gains,
             audio::audio_crossfade,
             audio::audio_stop,
-            audio::audio_info,
             audio::audio_preview,
             audio::audio_preview_stop,
             media::media_metadata,

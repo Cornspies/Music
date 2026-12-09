@@ -356,18 +356,6 @@ data class MetadataCandidatesResponse(
 )
 
 @Serializable
-data class MetadataQueueStatus(
-    val queued: Int = 0,
-    val running: RunningLookup? = null,
-    val nextRetryAt: String? = null,
-    val paused: Boolean = false,
-    val disabled: Boolean = false,
-) {
-    @Serializable
-    data class RunningLookup(val trackId: String = "", val title: String = "")
-}
-
-@Serializable
 data class PlaybackState(
     val track: Track,
     val position: Double = 0.0,
@@ -481,13 +469,7 @@ data class PlaylistRequest(
 
 @Serializable
 data class UpdatePlaylistRequest(
-    val name: String? = null,
     val isPublic: Boolean? = null,
-)
-
-@Serializable
-data class AddTrackRequest(
-    val trackId: String,
 )
 
 @Serializable

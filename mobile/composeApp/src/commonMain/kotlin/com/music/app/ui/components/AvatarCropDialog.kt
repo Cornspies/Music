@@ -14,6 +14,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -122,10 +123,11 @@ fun AvatarCropDialog(
                                 },
                         )
                     }
+                    val zoomSlider = remember(bytes) { SliderState(value = zoom, trackRange = 1f..5f) }
+                    zoomSlider.value = zoom
                     Slider(
-                        value = zoom,
+                        state = zoomSlider,
                         onValueChange = { zoomAround(Offset(frame / 2f, frame / 2f), it) },
-                        valueRange = 1f..5f,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(40.dp),

@@ -16,13 +16,13 @@ import { useUIStore } from "@/stores/ui"
 import { artistKey } from "@/lib/format"
 import { useMediaTokenStore } from "@/stores/media-token"
 
-export type RepeatMode = "off" | "all" | "one"
+type RepeatMode = "off" | "all" | "one"
 
 export const CROSSFADE_OPTIONS = [0, 2, 4, 8, 12] as const
 
 export type ShuffleMode = "off" | "random" | "norepeat"
 
-export interface ContextPref {
+interface ContextPref {
   shuffle: ShuffleMode
   repeat: RepeatMode
 }
@@ -140,7 +140,7 @@ export function setSessionHandler(handler: SessionHandler | null) {
   if (!handler) prepareNext()
 }
 
-export interface SessionSync {
+interface SessionSync {
   queue: Track[]
   index: number
   entryId: string
@@ -1152,7 +1152,7 @@ interface BackgroundResume {
   sleepAfterTrack: boolean
   mediaToken: string
   mediaExpiresAt: number
-  history?: { back: string[]; forward: string[]; played: string[] }
+  history: { back: string[]; forward: string[]; played: string[] }
 }
 
 let reattaching: Promise<boolean> | null = null
@@ -1183,11 +1183,9 @@ async function takeBackground(): Promise<boolean> {
   const next = resume.nextId !== null && nextTrack ? { id: resume.nextId, track: nextTrack } : null
   e.adopt({ id: resume.currentId, track }, next, resume.position, resume.duration, resume.playing)
   pendingNextIndex = next && resume.nextIndex !== null ? resume.nextIndex : -1
-  if (resume.history) {
-    shuffleBack = resume.history.back
-    shuffleForward = resume.history.forward
-    shufflePlayed = new Set(resume.history.played)
-  }
+  shuffleBack = resume.history.back
+  shuffleForward = resume.history.forward
+  shufflePlayed = new Set(resume.history.played)
   lastSavedQueueKey = queueKey(savedQueue(queue, resume.index))
   lastSavedPosition = resume.position
   positionDirty = false
@@ -1269,8 +1267,8 @@ async function handleCloseRequest(keepWebview: boolean, closeToTray: boolean) {
 }
 
 if (isDesktop && typeof window !== "undefined") {
-  listen<{ keepWebview: boolean; closeToTray?: boolean }>("close-requested", (event) => {
-    void handleCloseRequest(event.payload.keepWebview, event.payload.closeToTray ?? false)
+  listen<{ keepWebview: boolean; closeToTray: boolean }>("close-requested", (event) => {
+    void handleCloseRequest(event.payload.keepWebview, event.payload.closeToTray)
   }).catch((err: unknown) => console.error("listening for close requests failed", err))
 }
 

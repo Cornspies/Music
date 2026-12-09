@@ -9,10 +9,6 @@ object DeepLinks {
     var pendingPlaylistId by mutableStateOf<String?>(null)
         private set
 
-    fun open(playlistId: String) {
-        pendingPlaylistId = playlistId
-    }
-
     var pendingInviteCode by mutableStateOf<String?>(null)
         private set
 

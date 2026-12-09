@@ -125,7 +125,7 @@ pub fn move_to(downloads: &Downloads, target: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn valid(id: &str) -> bool {
+pub fn valid(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 

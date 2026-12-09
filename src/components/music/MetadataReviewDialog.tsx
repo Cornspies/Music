@@ -82,31 +82,50 @@ export function MetadataReviewDialog({ tracks, open, onOpenChange, onKeep }: Pro
   const [ytBusy, setYtBusy] = useState(false)
   const [resolved, setResolved] = useState<Record<string, string>>({})
 
+  const batch = open ? tracks : null
+  const [prevBatch, setPrevBatch] = useState(batch)
+  if (batch !== prevBatch) {
+    setPrevBatch(batch)
+    if (batch) {
+      setIndex(0)
+      setResolved({})
+    }
+  }
+
   const abortRef = useRef<AbortController | null>(null)
   const track = tracks[index]
 
-  const load = useCallback(async (trackId: string, quiet = false) => {
+  const startLoading = () => {
+    setLoading(true)
+    setError(null)
+    setCandidates([])
+    setQueue(null)
+  }
+
+  const active = open ? track : undefined
+  const [prevActive, setPrevActive] = useState<Track | undefined>()
+  if (active !== prevActive) {
+    setPrevActive(active)
+    if (active) startLoading()
+  }
+
+  const load = useCallback((trackId: string) => {
     abortRef.current?.abort()
     const ac = new AbortController()
     abortRef.current = ac
-    if (!quiet) {
-      setLoading(true)
-      setError(null)
-      setCandidates([])
-      setQueue(null)
-    }
-    try {
-      const res = await fetchMetadataCandidates(trackId, ac.signal)
-      if (ac.signal.aborted) return
-      setCandidates(res.candidates ?? [])
-      setLookupDisabled(res.lookupDisabled)
-      setQueue({ pending: res.pending, queuePosition: res.queuePosition, partial: res.partial, attempts: res.attempts, retryAt: res.retryAt, paused: res.paused })
-    } catch (e) {
-      if ((e as Error)?.name === "AbortError") return
-      setError((e as Error).message)
-    } finally {
-      if (!ac.signal.aborted) setLoading(false)
-    }
+    fetchMetadataCandidates(trackId, ac.signal)
+      .then((res) => {
+        if (ac.signal.aborted) return
+        setCandidates(res.candidates ?? [])
+        setLookupDisabled(res.lookupDisabled)
+        setQueue({ pending: res.pending, queuePosition: res.queuePosition, partial: res.partial, attempts: res.attempts, retryAt: res.retryAt, paused: res.paused })
+      })
+      .catch((e) => {
+        if ((e as Error)?.name !== "AbortError") setError((e as Error).message)
+      })
+      .finally(() => {
+        if (!ac.signal.aborted) setLoading(false)
+      })
   }, [])
 
   useEffect(() => {
@@ -117,7 +136,7 @@ export function MetadataReviewDialog({ tracks, open, onOpenChange, onKeep }: Pro
 
   useEffect(() => {
     if (!open || !track || !queue?.pending) return
-    const t = setInterval(() => load(track.id, true), 2500)
+    const t = setInterval(() => load(track.id), 2500)
     return () => clearInterval(t)
   }, [open, track, queue?.pending, load])
 
@@ -156,13 +175,6 @@ export function MetadataReviewDialog({ tracks, open, onOpenChange, onKeep }: Pro
   const sourceTab = track && tab?.id === track.id ? tab.tab : "all"
   const setSourceTab = (t: string) => track && setTab({ id: track.id, tab: t })
   const shown = sourceTab === "all" ? candidates : candidates.filter((c) => c.source === sourceTab)
-
-  useEffect(() => {
-    if (open) {
-      setIndex(0)
-      setResolved({})
-    }
-  }, [open, tracks])
 
   const goNext = () => {
     if (index < tracks.length - 1) setIndex((i) => i + 1)
@@ -287,7 +299,10 @@ export function MetadataReviewDialog({ tracks, open, onOpenChange, onKeep }: Pro
                 variant="outline"
                 size="sm"
                 className="mt-3 border-zinc-700 bg-zinc-800/60 text-zinc-200 hover:bg-zinc-800"
-                onClick={() => load(track.id)}
+                onClick={() => {
+                  startLoading()
+                  load(track.id)
+                }}
               >
                 Try again
               </Button>

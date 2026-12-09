@@ -140,7 +140,7 @@ var trackSelect = trackColumns + `
 JOIN (SELECT 1) scope ON ` + visibleTo("t.user_id")
 
 var libraryTrackSelect = trackColumns + `
-JOIN (SELECT 1) scope ON ` + sameLibrary("t.user_id")
+JOIN (SELECT 1) scope ON ` + sameLibrary()
 
 func trackSelectArgs(userID string) []any { return append(trackColumnsArgs(userID), userID) }
 
@@ -974,7 +974,6 @@ func (s *Server) handleTrackCover(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", ct)
-	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Length", strconv.Itoa(len(b)))
 	w.WriteHeader(http.StatusOK)
 	if r.Method != http.MethodHead {

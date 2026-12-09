@@ -85,7 +85,7 @@ fun ArtistAvatar(name: String, size: Dp, modifier: Modifier = Modifier, picture:
 }
 
 @Composable
-fun MixCollage(mix: HomeMix, tracksById: Map<String, Track>, modifier: Modifier = Modifier, label: Boolean = true) {
+fun MixCollage(mix: HomeMix, tracksById: Map<String, Track>, modifier: Modifier = Modifier) {
     val covers = mix.coverTrackIds.mapNotNull { tracksById[it] }
     val name = if (mix.kind == "artist") mix.seed ?: mix.title else mix.title
     Box(
@@ -108,31 +108,29 @@ fun MixCollage(mix: HomeMix, tracksById: Map<String, Track>, modifier: Modifier 
             CoverImage(covers[0], Modifier.fillMaxSize(), corner = 0.dp)
         }
         Box(Modifier.fillMaxSize().background(seedGradient(name), alpha = 0.35f))
-        if (label) {
-            Column(
-                Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.8f))))
-                    .padding(start = 10.dp, end = 10.dp, top = 20.dp, bottom = 8.dp),
-            ) {
-                Text(
-                    if (mix.kind == "artist") "MIX" else "FOR YOU",
-                    color = Color.White.copy(alpha = 0.7f),
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 2.sp,
-                )
-                Text(
-                    name,
-                    color = Color.White,
-                    fontWeight = FontWeight.Black,
-                    fontSize = 17.sp,
-                    lineHeight = 19.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+        Column(
+            Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.8f))))
+                .padding(start = 10.dp, end = 10.dp, top = 20.dp, bottom = 8.dp),
+        ) {
+            Text(
+                if (mix.kind == "artist") "MIX" else "FOR YOU",
+                color = Color.White.copy(alpha = 0.7f),
+                fontSize = 9.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 2.sp,
+            )
+            Text(
+                name,
+                color = Color.White,
+                fontWeight = FontWeight.Black,
+                fontSize = 17.sp,
+                lineHeight = 19.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

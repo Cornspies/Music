@@ -42,12 +42,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.music.app.LocalAppModel
 import com.music.app.PickedAudio
-import com.music.app.canUploadFromDevice
 import com.music.app.mimeTypeForFile
 import com.music.app.openChannel
 import com.music.app.rememberAudioPickerLauncher
 import com.music.app.api.Track
-import com.music.app.ui.components.EmptyState
 import com.music.app.ui.components.MetadataReviewDialog
 import com.music.app.ui.formatBytes
 import com.music.app.ui.formatDuration
@@ -106,129 +104,122 @@ fun UploadScreen() {
 
         Column(Modifier.padding(horizontal = 16.dp)) {
 
-            if (canUploadFromDevice) {
-                Button(onClick = pick, enabled = !uploading) {
-                    Text(if (entries.isEmpty()) "Choose audio files" else "Choose different files")
-                }
+            Button(onClick = pick, enabled = !uploading) {
+                Text(if (entries.isEmpty()) "Choose audio files" else "Choose different files")
+            }
+            Spacer(Modifier.height(16.dp))
+
+            entries.forEachIndexed { index, entry ->
+                UploadRow(
+                    entry,
+                    canReplace = { track -> model.user?.let { it.id == track.uploadedBy.id || it.isAdmin } == true },
+                    onReplace = { trackId ->
+                        val pending = entry.duplicate?.pendingId ?: return@UploadRow
+                        entries = entries.toMutableList().also { it[index] = entry.copy(status = UploadStatus.UPLOADING) }
+                        scope.launch {
+                            try {
+                                model.api.replaceWithPendingUpload(pending, trackId)
+                                entries = entries.toMutableList().also {
+                                    it[index] = entry.copy(status = UploadStatus.REPLACED, duplicate = null)
+                                }
+                                model.loadLibrary()
+                            } catch (e: Exception) {
+                                entries = entries.toMutableList().also {
+                                    it[index] = entry.copy(status = UploadStatus.FAILED, error = friendlyError(e), duplicate = null)
+                                }
+                            }
+                        }
+                    },
+                    onAddAnyway = {
+                        val pending = entry.duplicate?.pendingId ?: return@UploadRow
+                        entries = entries.toMutableList().also { it[index] = entry.copy(status = UploadStatus.UPLOADING) }
+                        scope.launch {
+                            try {
+                                val track = model.api.confirmPendingUpload(pending)
+                                entries = entries.toMutableList().also { it[index] = entry.copy(status = UploadStatus.DONE, duplicate = null) }
+                                uploadedTracks = uploadedTracks + track
+                                model.loadLibrary()
+                            } catch (e: Exception) {
+                                entries = entries.toMutableList().also {
+                                    it[index] = entry.copy(status = UploadStatus.FAILED, error = friendlyError(e), duplicate = null)
+                                }
+                            }
+                        }
+                    },
+                    onSkip = {
+                        entry.duplicate?.pendingId?.let { id -> scope.launch { try { model.api.discardPendingUpload(id) } catch (_: Exception) {} } }
+                        entries = entries.toMutableList().also { it[index] = entry.copy(status = UploadStatus.SKIPPED, duplicate = null) }
+                    },
+                )
+                if (index != entries.lastIndex) Spacer(Modifier.height(8.dp))
+            }
+
+            if (entries.isNotEmpty()) {
                 Spacer(Modifier.height(16.dp))
-
-                entries.forEachIndexed { index, entry ->
-                    UploadRow(
-                        entry,
-                        canReplace = { track -> model.user?.let { it.id == track.uploadedBy.id || it.isAdmin } == true },
-                        onReplace = { trackId ->
-                            val pending = entry.duplicate?.pendingId ?: return@UploadRow
-                            entries = entries.toMutableList().also { it[index] = entry.copy(status = UploadStatus.UPLOADING) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Button(
+                        onClick = {
+                            if (uploading) return@Button
                             scope.launch {
-                                try {
-                                    model.api.replaceWithPendingUpload(pending, trackId)
-                                    entries = entries.toMutableList().also {
-                                        it[index] = entry.copy(status = UploadStatus.REPLACED, duplicate = null)
-                                    }
-                                    model.loadLibrary()
-                                } catch (e: Exception) {
-                                    entries = entries.toMutableList().also {
-                                        it[index] = entry.copy(status = UploadStatus.FAILED, error = friendlyError(e), duplicate = null)
-                                    }
-                                }
-                            }
-                        },
-                        onAddAnyway = {
-                            val pending = entry.duplicate?.pendingId ?: return@UploadRow
-                            entries = entries.toMutableList().also { it[index] = entry.copy(status = UploadStatus.UPLOADING) }
-                            scope.launch {
-                                try {
-                                    val track = model.api.confirmPendingUpload(pending)
-                                    entries = entries.toMutableList().also { it[index] = entry.copy(status = UploadStatus.DONE, duplicate = null) }
-                                    uploadedTracks = uploadedTracks + track
-                                    model.loadLibrary()
-                                } catch (e: Exception) {
-                                    entries = entries.toMutableList().also {
-                                        it[index] = entry.copy(status = UploadStatus.FAILED, error = friendlyError(e), duplicate = null)
-                                    }
-                                }
-                            }
-                        },
-                        onSkip = {
-                            entry.duplicate?.pendingId?.let { id -> scope.launch { runCatching { model.api.discardPendingUpload(id) } } }
-                            entries = entries.toMutableList().also { it[index] = entry.copy(status = UploadStatus.SKIPPED, duplicate = null) }
-                        },
-                    )
-                    if (index != entries.lastIndex) Spacer(Modifier.height(8.dp))
-                }
-
-                if (entries.isNotEmpty()) {
-                    Spacer(Modifier.height(16.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Button(
-                            onClick = {
-                                if (uploading) return@Button
-                                scope.launch {
-                                    uploading = true
-                                    uploadedTracks = emptyList()
-                                    entries = entries.map { it.copy(status = UploadStatus.UPLOADING) }
-                                    val succeeded = mutableListOf<Track>()
-                                    for ((i, entry) in entries.withIndex()) {
-                                        try {
-                                            val track = model.api.uploadTrack(
-                                                fileName = entry.file.name,
-                                                mimeType = mimeTypeForFile(entry.file.name),
-                                                sizeBytes = entry.file.sizeBytes,
-                                                content = { entry.file.openChannel() },
-                                                durationSec = entry.file.durationSec,
+                                uploading = true
+                                uploadedTracks = emptyList()
+                                entries = entries.map { it.copy(status = UploadStatus.UPLOADING) }
+                                val succeeded = mutableListOf<Track>()
+                                for ((i, entry) in entries.withIndex()) {
+                                    try {
+                                        val track = model.api.uploadTrack(
+                                            fileName = entry.file.name,
+                                            mimeType = mimeTypeForFile(entry.file.name),
+                                            sizeBytes = entry.file.sizeBytes,
+                                            content = { entry.file.openChannel() },
+                                            durationSec = entry.file.durationSec,
+                                        )
+                                        succeeded.add(track)
+                                        entries = entries.toMutableList().also {
+                                            it[i] = entry.copy(status = UploadStatus.DONE)
+                                        }
+                                    } catch (e: DuplicateException) {
+                                        entries = entries.toMutableList().also {
+                                            it[i] = entry.copy(status = UploadStatus.DUPLICATE, duplicate = e.response)
+                                        }
+                                    } catch (e: Exception) {
+                                        entries = entries.toMutableList().also {
+                                            it[i] = entry.copy(
+                                                status = UploadStatus.FAILED,
+                                                error = e.message ?: "Upload failed",
                                             )
-                                            succeeded.add(track)
-                                            entries = entries.toMutableList().also {
-                                                it[i] = entry.copy(status = UploadStatus.DONE)
-                                            }
-                                        } catch (e: DuplicateException) {
-                                            entries = entries.toMutableList().also {
-                                                it[i] = entry.copy(status = UploadStatus.DUPLICATE, duplicate = e.response)
-                                            }
-                                        } catch (e: Exception) {
-                                            entries = entries.toMutableList().also {
-                                                it[i] = entry.copy(
-                                                    status = UploadStatus.FAILED,
-                                                    error = e.message ?: "Upload failed",
-                                                )
-                                            }
                                         }
                                     }
-                                    uploading = false
-                                    uploadedTracks = succeeded
-                                    model.loadLibrary()
-                                    model.loadStats()
                                 }
-                            },
-                            enabled = !uploading,
-                        ) {
-                            Text("Upload ${entries.size} file(s)")
-                        }
-                        if (uploading) {
-                            Spacer(Modifier.padding(start = 12.dp))
-                            CircularProgressIndicator(Modifier.height(20.dp))
-                        }
+                                uploading = false
+                                uploadedTracks = succeeded
+                                model.loadLibrary()
+                                model.loadStats()
+                            }
+                        },
+                        enabled = !uploading,
+                    ) {
+                        Text("Upload ${entries.size} file(s)")
                     }
-
-                    if (!uploading && uploadedTracks.isNotEmpty()) {
-                        Spacer(Modifier.height(12.dp))
-                        OutlinedButton(onClick = { reviewOpen = true }) {
-                            Icon(
-                                Icons.Filled.AutoAwesome,
-                                contentDescription = null,
-                                tint = Emerald,
-                                modifier = Modifier.height(18.dp),
-                            )
-                            Spacer(Modifier.padding(start = 8.dp))
-                            Text("Check track details (${uploadedTracks.size})")
-                        }
+                    if (uploading) {
+                        Spacer(Modifier.padding(start = 12.dp))
+                        CircularProgressIndicator(Modifier.height(20.dp))
                     }
                 }
-            } else {
-                EmptyState(
-                    icon = Icons.Filled.CloudUpload,
-                    title = "Upload from the web app",
-                )
+
+                if (!uploading && uploadedTracks.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedButton(onClick = { reviewOpen = true }) {
+                        Icon(
+                            Icons.Filled.AutoAwesome,
+                            contentDescription = null,
+                            tint = Emerald,
+                            modifier = Modifier.height(18.dp),
+                        )
+                        Spacer(Modifier.padding(start = 8.dp))
+                        Text("Check track details (${uploadedTracks.size})")
+                    }
+                }
             }
 
             Spacer(Modifier.height(24.dp))

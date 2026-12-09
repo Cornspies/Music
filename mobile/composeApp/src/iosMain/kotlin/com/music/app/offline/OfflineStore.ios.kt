@@ -1,25 +1,23 @@
 package com.music.app.offline
 
+import com.music.app.fileSizeAt
+import com.music.app.toByteArray
+import com.music.app.toNSData
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
-import kotlinx.cinterop.addressOf
-import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
 import platform.Foundation.NSApplicationSupportDirectory
 import platform.Foundation.NSData
 import platform.Foundation.NSFileManager
-import platform.Foundation.NSFileSize
 import platform.Foundation.NSNumber
 import platform.Foundation.NSURL
 import platform.Foundation.NSURLIsExcludedFromBackupKey
 import platform.Foundation.NSUserDefaults
 import platform.Foundation.NSUserDomainMask
-import platform.Foundation.create
 import platform.Foundation.dataWithContentsOfFile
 import platform.Foundation.writeToFile
-import platform.posix.memcpy
 
 @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
 actual class OfflineStore actual constructor() {
@@ -70,7 +68,7 @@ actual class OfflineStore actual constructor() {
             fileManager.removeItemAtPath(partial, null)
             throw IllegalStateException("Could not save the download to device storage.")
         }
-        audio.put(name, sizeOf(target))
+        audio.put(name, fileSizeAt(target))
         return target
     }
 
@@ -105,11 +103,7 @@ actual class OfflineStore actual constructor() {
         if (!fileManager.fileExistsAtPath(extras)) {
             fileManager.createDirectoryAtPath(extras, withIntermediateDirectories = true, attributes = null, error = null)
         }
-        val data = if (bytes.isEmpty()) {
-            NSData()
-        } else {
-            bytes.usePinned { NSData.create(bytes = it.addressOf(0), length = bytes.size.toULong()) }
-        }
+        val data = bytes.toNSData()
         val name = "$trackId.$kind"
         if (data.writeToFile("$extras/$name", atomically = true)) extra.put(name, bytes.size.toLong())
     }
@@ -119,9 +113,7 @@ actual class OfflineStore actual constructor() {
 
     actual fun readExtra(trackId: String, kind: String): ByteArray? {
         val data = NSData.dataWithContentsOfFile("$extras/$trackId.$kind") ?: return null
-        val out = ByteArray(data.length.toInt())
-        if (out.isNotEmpty()) out.usePinned { memcpy(it.addressOf(0), data.bytes, data.length) }
-        return out
+        return data.toByteArray()
     }
 
     actual fun deleteExtras(trackId: String) {
@@ -150,8 +142,5 @@ actual class OfflineStore actual constructor() {
     }
 
     private fun sizesOf(folder: String, names: List<String>): Map<String, Long> =
-        names.associateWith { sizeOf("$folder/$it") }
-
-    private fun sizeOf(path: String): Long =
-        (fileManager.attributesOfItemAtPath(path, null)?.get(NSFileSize) as? NSNumber)?.longLongValue ?: 0L
+        names.associateWith { fileSizeAt("$folder/$it") }
 }

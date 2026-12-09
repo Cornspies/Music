@@ -60,11 +60,6 @@ export interface MediaToken {
   expiresAt: string
 }
 
-export interface AuthResponse {
-  token: string
-  user: User
-}
-
 export interface Album {
   name: string
   artist: string

@@ -4,7 +4,7 @@ export const isDesktop = process.env.NEXT_PUBLIC_MUSIC_DESKTOP === "1"
 
 export const usesDevProxy = isDesktop && process.env.NODE_ENV === "development"
 
-export const DEFAULT_SERVER = (process.env.NEXT_PUBLIC_MUSIC_DEFAULT_SERVER ?? "").trim().replace(/\/+$/, "")
+const DEFAULT_SERVER = (process.env.NEXT_PUBLIC_MUSIC_DEFAULT_SERVER ?? "").trim().replace(/\/+$/, "")
 
 export const SERVER_PLACEHOLDER = DEFAULT_SERVER || "https://music.example.com"
 
@@ -27,7 +27,7 @@ export function setServerUrl(url: string): void {
 }
 
 // One scheme per app: iOS, Windows and Linux give a scheme to a single app.
-export const LINK_SCHEME = "cornspies-music"
+const LINK_SCHEME = "cornspies-music"
 
 export function appLink(url: string): string {
   return `${LINK_SCHEME}://open?url=${encodeURIComponent(url)}`

@@ -208,7 +208,7 @@ mod art {
                 .rsplit_once("/api/tracks/")?
                 .1
                 .strip_suffix("/cover")?;
-            if track.is_empty() || track.len() > 64 || !track.chars().all(plain) {
+            if !crate::offline::valid(track) {
                 return None;
             }
             let version: String = url

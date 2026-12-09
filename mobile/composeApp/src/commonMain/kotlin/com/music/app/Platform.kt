@@ -4,8 +4,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.decodeToImageBitmap
 import io.ktor.utils.io.ByteReadChannel
-
-internal expect val canUploadFromDevice: Boolean
+import kotlin.time.Clock
+import kotlin.time.ExperimentalTime
 
 class PickedAudio(
     val name: String,
@@ -18,8 +18,6 @@ class PickedAudio(
 internal expect fun rememberAudioPickerLauncher(onPicked: (List<PickedAudio>) -> Unit): () -> Unit
 
 internal expect fun PickedAudio.openChannel(): ByteReadChannel
-
-internal expect val canPickImageFromDevice: Boolean
 
 internal expect val unplayableMimeTypes: Set<String>
 
@@ -61,3 +59,6 @@ fun mimeTypeForFile(name: String): String {
 // A time in the device's time zone and clock style: "21:30", or with the
 // day when it isn't today.
 internal expect fun localTimeLabel(epochMs: Long): String
+
+@OptIn(ExperimentalTime::class)
+internal fun nowMs(): Long = Clock.System.now().toEpochMilliseconds()

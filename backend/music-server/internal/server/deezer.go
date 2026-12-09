@@ -254,12 +254,11 @@ func (d *deezerSource) search(ctx context.Context, query string, page int) ([]di
 	}
 
 	index := (page - 1) * deezerPageSize
-	tracks, total, hasNext, err := d.client.SearchTracks(ctx, query, deezerPageSize, index)
+	tracks, hasNext, err := d.client.SearchTracks(ctx, query, deezerPageSize, index)
 	if err != nil {
 		return nil, false, err
 	}
 
-	_ = total
 	results := make([]discoverResult, len(tracks))
 	for i, t := range tracks {
 		results[i] = deezerTrackToResult(t)
@@ -309,7 +308,7 @@ func (d *deezerSource) fetchDirect(ctx context.Context, id string) (*sourceDownl
 	}
 
 	rawPath := filepath.Join(dir, "raw")
-	actualQuality, ext, trackInfo, err := d.client.DownloadTrack(ctx, id, rawPath, maxDiscoverBytes)
+	_, ext, trackInfo, err := d.client.DownloadTrack(ctx, id, rawPath, maxDiscoverBytes)
 	if err != nil {
 		os.RemoveAll(dir)
 		if errors.Is(err, deezer.ErrFileTooLarge) {
@@ -381,8 +380,6 @@ func (d *deezerSource) fetchDirect(ctx context.Context, id string) (*sourceDownl
 	artist := strings.TrimSpace(trackInfo.Artist)
 	album := strings.TrimSpace(trackInfo.Album)
 	year := parseReleaseYear(trackInfo.ReleaseDate)
-
-	_ = actualQuality
 
 	return &sourceDownload{
 		Body:           &tempDownload{File: f, dir: dir},
@@ -504,7 +501,7 @@ func (d *deezerSource) probe(ctx context.Context, id string) (audioQuality, erro
 		return audioQuality{}, err
 	}
 
-	_, actualQuality, err := d.client.GetTrackDownloadURL(ctx, trackData, d.client.PreferredQuality(), true)
+	_, actualQuality, err := d.client.GetTrackDownloadURL(ctx, trackData, d.client.PreferredQuality())
 	if err != nil {
 		return audioQuality{}, err
 	}

@@ -163,7 +163,7 @@ windows ^Music_[0-9A-Za-z.+-]+_x64-setup[.]exe$ Music_*_x64-setup.exe'
 # The kinds to keep in the app folder, from MUSIC_UPDATE_APPS in .env.
 wanted_apps() {
 	w=$(env_value MUSIC_UPDATE_APPS)
-	case ${w:-windows} in
+	case ${w:-none} in
 	all) echo "android appimage deb rpm windows" ;;
 	none) ;;
 	*) echo "$w" | tr ',' ' ' ;;

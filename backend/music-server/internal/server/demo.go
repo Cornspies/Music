@@ -6,8 +6,8 @@ func demoScope(ownerCol string) string {
 	return `COALESCE((SELECT id FROM users WHERE id = ` + ownerCol + ` AND role = '` + roleDemo + `'), '')`
 }
 
-func sameLibrary(ownerCol string) string {
-	return demoScope(ownerCol) + ` = ` + demoScope("?")
+func sameLibrary() string {
+	return demoScope("t.user_id") + ` = ` + demoScope("?")
 }
 
 func visibleTo(ownerCol string) string {

@@ -137,7 +137,7 @@ export function describeCopy(t: Track): string {
   return parts.join(" · ")
 }
 
-export function formatAudioLabel(mime: string): string {
+function formatAudioLabel(mime: string): string {
   const m = (mime || "").toLowerCase()
   if (m.includes("mpeg")) return "MP3"
   if (m.includes("flac")) return "FLAC"

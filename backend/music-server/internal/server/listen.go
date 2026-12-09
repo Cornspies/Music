@@ -2,9 +2,7 @@ package server
 
 import (
 	"compress/gzip"
-	"crypto/rand"
 	"database/sql"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"log"
@@ -145,20 +143,6 @@ type listenSnapshot struct {
 	entries []listenEntry
 }
 
-func newListenCode() (string, error) {
-	buf := make([]byte, 12)
-	if _, err := rand.Read(buf); err != nil {
-		return "", err
-	}
-	return base64.RawURLEncoding.EncodeToString(buf), nil
-}
-
-func newEntryID() string {
-	buf := make([]byte, 8)
-	_, _ = rand.Read(buf)
-	return base64.RawURLEncoding.EncodeToString(buf)
-}
-
 func clampGuests(n int) int {
 	if n <= 0 {
 		return defaultListenGuests
@@ -258,7 +242,7 @@ func (ls *listenSession) add(entries []listenEntry, mode string, now time.Time) 
 		at = ls.current + 1
 	}
 	for i := range entries {
-		entries[i].id = newEntryID()
+		entries[i].id = randomToken(8)
 	}
 	ls.entries = slices.Insert(ls.entries, at, entries...)
 	if mode == "now" || ls.current < 0 || ls.finished {
@@ -547,7 +531,7 @@ func (s *Server) listenEntries(adder Uploader, hostID string, ids []string) ([]l
 	}
 	args = append(args, adder.ID, hostID)
 	rows, err := s.db.Query(`SELECT t.id, t.duration FROM tracks t
-		WHERE t.id IN (`+marks[:len(marks)-1]+`) AND `+visibleTo("t.user_id")+` AND `+sameLibrary("t.user_id"), args...)
+		WHERE t.id IN (`+marks[:len(marks)-1]+`) AND `+visibleTo("t.user_id")+` AND `+sameLibrary(), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -624,11 +608,7 @@ func (s *Server) handleListenCreate(w http.ResponseWriter, r *http.Request) {
 		s.internalErr(w, "load tracks", err)
 		return
 	}
-	code, err := newListenCode()
-	if err != nil {
-		s.internalErr(w, "make invite code", err)
-		return
-	}
+	code := randomToken(12)
 
 	now := time.Now()
 	ls := &listenSession{

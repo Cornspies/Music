@@ -140,7 +140,7 @@ object NowPlayingWidgetState {
     private fun refresh(context: Context) {
         val app = context.applicationContext
         CoroutineScope(Dispatchers.Default).launch {
-            runCatching { NowPlayingWidget().updateAll(app) }
+            try { NowPlayingWidget().updateAll(app) } catch (_: Exception) {}
         }
     }
 }

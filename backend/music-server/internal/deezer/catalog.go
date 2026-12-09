@@ -137,11 +137,9 @@ type rawAPITrack struct {
 	ReleaseDate   string  `json:"release_date"`
 	Preview       string  `json:"preview"`
 	Artist        struct {
-		ID   int64  `json:"id"`
 		Name string `json:"name"`
 	} `json:"artist"`
 	Album struct {
-		ID          int64  `json:"id"`
 		Title       string `json:"title"`
 		CoverSmall  string `json:"cover_small"`
 		CoverMedium string `json:"cover_medium"`
@@ -155,9 +153,7 @@ func (r *rawAPITrack) toTrack() Track {
 		ID:            r.ID,
 		Title:         strings.TrimSpace(r.Title),
 		Artist:        strings.TrimSpace(r.Artist.Name),
-		ArtistID:      r.Artist.ID,
 		Album:         strings.TrimSpace(r.Album.Title),
-		AlbumID:       r.Album.ID,
 		Duration:      r.Duration,
 		TrackPosition: r.TrackPosition,
 		DiskNumber:    r.DiskNumber,
@@ -171,7 +167,7 @@ func (r *rawAPITrack) toTrack() Track {
 	}
 }
 
-func (c *Client) SearchTracks(ctx context.Context, query string, limit, index int) ([]Track, int, bool, error) {
+func (c *Client) SearchTracks(ctx context.Context, query string, limit, index int) ([]Track, bool, error) {
 	if limit <= 0 {
 		limit = 25
 	}
@@ -182,13 +178,12 @@ func (c *Client) SearchTracks(ctx context.Context, query string, limit, index in
 	}
 
 	var resp struct {
-		Data  []rawAPITrack `json:"data"`
-		Total int           `json:"total"`
-		Next  string        `json:"next"`
+		Data []rawAPITrack `json:"data"`
+		Next string        `json:"next"`
 	}
 
 	if err := c.publicGet(ctx, "/search/track", q, &resp); err != nil {
-		return nil, 0, false, err
+		return nil, false, err
 	}
 
 	tracks := make([]Track, 0, len(resp.Data))
@@ -200,105 +195,7 @@ func (c *Client) SearchTracks(ctx context.Context, query string, limit, index in
 		tracks = append(tracks, t.toTrack())
 	}
 
-	return tracks, resp.Total, resp.Next != "", nil
-}
-
-func (c *Client) SearchAlbums(ctx context.Context, query string, limit, index int) ([]Album, int, bool, error) {
-	if limit <= 0 {
-		limit = 25
-	}
-	q := url.Values{
-		"q":     {query},
-		"limit": {strconv.Itoa(limit)},
-		"index": {strconv.Itoa(index)},
-	}
-
-	var resp struct {
-		Data []struct {
-			ID          int64  `json:"id"`
-			Title       string `json:"title"`
-			CoverSmall  string `json:"cover_small"`
-			CoverMedium string `json:"cover_medium"`
-			CoverBig    string `json:"cover_big"`
-			CoverXL     string `json:"cover_xl"`
-			NbTracks    int    `json:"nb_tracks"`
-			Artist      struct {
-				ID   int64  `json:"id"`
-				Name string `json:"name"`
-			} `json:"artist"`
-		} `json:"data"`
-		Total int    `json:"total"`
-		Next  string `json:"next"`
-	}
-
-	if err := c.publicGet(ctx, "/search/album", q, &resp); err != nil {
-		return nil, 0, false, err
-	}
-
-	albums := make([]Album, len(resp.Data))
-	for i, a := range resp.Data {
-		albums[i] = Album{
-			ID:          a.ID,
-			Title:       strings.TrimSpace(a.Title),
-			Artist:      strings.TrimSpace(a.Artist.Name),
-			ArtistID:    a.Artist.ID,
-			CoverSmall:  a.CoverSmall,
-			CoverMedium: a.CoverMedium,
-			CoverBig:    a.CoverBig,
-			CoverXL:     a.CoverXL,
-			NbTracks:    a.NbTracks,
-		}
-	}
-
-	return albums, resp.Total, resp.Next != "", nil
-}
-
-func (c *Client) SearchPlaylists(ctx context.Context, query string, limit, index int) ([]Playlist, int, bool, error) {
-	if limit <= 0 {
-		limit = 25
-	}
-	q := url.Values{
-		"q":     {query},
-		"limit": {strconv.Itoa(limit)},
-		"index": {strconv.Itoa(index)},
-	}
-
-	var resp struct {
-		Data []struct {
-			ID          int64  `json:"id"`
-			Title       string `json:"title"`
-			CoverSmall  string `json:"picture_small"`
-			CoverMedium string `json:"picture_medium"`
-			CoverBig    string `json:"picture_big"`
-			CoverXL     string `json:"picture_xl"`
-			NbTracks    int    `json:"nb_tracks"`
-			User        struct {
-				Name string `json:"name"`
-			} `json:"user"`
-		} `json:"data"`
-		Total int    `json:"total"`
-		Next  string `json:"next"`
-	}
-
-	if err := c.publicGet(ctx, "/search/playlist", q, &resp); err != nil {
-		return nil, 0, false, err
-	}
-
-	playlists := make([]Playlist, len(resp.Data))
-	for i, p := range resp.Data {
-		playlists[i] = Playlist{
-			ID:          p.ID,
-			Title:       strings.TrimSpace(p.Title),
-			Creator:     strings.TrimSpace(p.User.Name),
-			CoverSmall:  p.CoverSmall,
-			CoverMedium: p.CoverMedium,
-			CoverBig:    p.CoverBig,
-			CoverXL:     p.CoverXL,
-			NbTracks:    p.NbTracks,
-		}
-	}
-
-	return playlists, resp.Total, resp.Next != "", nil
+	return tracks, resp.Next != "", nil
 }
 
 func (c *Client) GetTrack(ctx context.Context, id string) (*Track, error) {
@@ -318,7 +215,6 @@ func (c *Client) GetAlbum(ctx context.Context, id string) (*Album, error) {
 		return nil, fmt.Errorf("invalid album id %q", id)
 	}
 	var albumData struct {
-		ID          int64  `json:"id"`
 		Title       string `json:"title"`
 		CoverSmall  string `json:"cover_small"`
 		CoverMedium string `json:"cover_medium"`
@@ -327,7 +223,6 @@ func (c *Client) GetAlbum(ctx context.Context, id string) (*Album, error) {
 		ReleaseDate string `json:"release_date"`
 		NbTracks    int    `json:"nb_tracks"`
 		Artist      struct {
-			ID   int64  `json:"id"`
 			Name string `json:"name"`
 		} `json:"artist"`
 		Genres struct {
@@ -351,10 +246,8 @@ func (c *Client) GetAlbum(ctx context.Context, id string) (*Album, error) {
 	}
 
 	album := &Album{
-		ID:          albumData.ID,
 		Title:       strings.TrimSpace(albumData.Title),
 		Artist:      strings.TrimSpace(albumData.Artist.Name),
-		ArtistID:    albumData.Artist.ID,
 		CoverSmall:  albumData.CoverSmall,
 		CoverMedium: albumData.CoverMedium,
 		CoverBig:    albumData.CoverBig,
@@ -380,9 +273,6 @@ func (c *Client) GetAlbum(ctx context.Context, id string) (*Album, error) {
 			if t.Album == "" {
 				t.Album = album.Title
 			}
-			if t.AlbumID == 0 {
-				t.AlbumID = album.ID
-			}
 			if t.ReleaseDate == "" {
 				t.ReleaseDate = album.ReleaseDate
 			}
@@ -407,17 +297,9 @@ func (c *Client) GetPlaylist(ctx context.Context, id string) (*Playlist, error) 
 		return nil, fmt.Errorf("invalid playlist id %q", id)
 	}
 	var plData struct {
-		ID          int64  `json:"id"`
-		Title       string `json:"title"`
-		CoverSmall  string `json:"picture_small"`
-		CoverMedium string `json:"picture_medium"`
-		CoverBig    string `json:"picture_big"`
-		CoverXL     string `json:"picture_xl"`
-		NbTracks    int    `json:"nb_tracks"`
-		Creator     struct {
-			Name string `json:"name"`
-		} `json:"creator"`
-		Tracks struct {
+		Title    string `json:"title"`
+		NbTracks int    `json:"nb_tracks"`
+		Tracks   struct {
 			Data []rawAPITrack `json:"data"`
 			Next string        `json:"next"`
 		} `json:"tracks"`
@@ -428,14 +310,8 @@ func (c *Client) GetPlaylist(ctx context.Context, id string) (*Playlist, error) 
 	}
 
 	pl := &Playlist{
-		ID:          plData.ID,
-		Title:       strings.TrimSpace(plData.Title),
-		Creator:     strings.TrimSpace(plData.Creator.Name),
-		CoverSmall:  plData.CoverSmall,
-		CoverMedium: plData.CoverMedium,
-		CoverBig:    plData.CoverBig,
-		CoverXL:     plData.CoverXL,
-		NbTracks:    plData.NbTracks,
+		Title:    strings.TrimSpace(plData.Title),
+		NbTracks: plData.NbTracks,
 	}
 
 	rawItems := make([]json.RawMessage, len(plData.Tracks.Data))

@@ -44,7 +44,7 @@ export function ResetPasswordView({ code, onDone }: { code: string; onDone: () =
     }
   }, [code])
 
-  const submit = async (e: React.FormEvent) => {
+  const submit = async (e: React.SubmitEvent) => {
     e.preventDefault()
     if (password.length < 8) {
       toast.error("Password must be at least 8 characters")

@@ -11,7 +11,6 @@ interface WaveformSeekProps {
   duration: number
   onPreview: (seconds: number | null) => void
   onSeek: (seconds: number) => void
-  disabled?: boolean
   className?: string
   height?: number
   fallback: React.ReactNode
@@ -23,7 +22,6 @@ export function WaveformSeek({
   duration,
   onPreview,
   onSeek,
-  disabled,
   className,
   height = 28,
   fallback,
@@ -58,7 +56,7 @@ export function WaveformSeek({
   }
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (disabled || duration <= 0) return
+    if (duration <= 0) return
     e.currentTarget.setPointerCapture(e.pointerId)
     const sec = fractionAt(e.clientX) * duration
     setDragging(sec)
@@ -79,7 +77,7 @@ export function WaveformSeek({
   }
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (disabled || duration <= 0) return
+    if (duration <= 0) return
     const step = e.shiftKey ? 30 : 5
     if (e.key === "ArrowRight") {
       e.preventDefault()
@@ -100,12 +98,11 @@ export function WaveformSeek({
     <div
       ref={ref}
       role="slider"
-      tabIndex={disabled ? -1 : 0}
+      tabIndex={0}
       aria-label="Seek"
       aria-valuemin={0}
       aria-valuemax={Math.round(duration)}
       aria-valuenow={Math.round(dragging ?? position)}
-      aria-disabled={disabled}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
@@ -117,7 +114,7 @@ export function WaveformSeek({
       style={{ height }}
       className={cn(
         "relative w-full touch-none select-none rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50",
-        disabled ? "cursor-default opacity-50" : "cursor-pointer",
+        "cursor-pointer",
         className
       )}
     >

@@ -47,6 +47,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -444,12 +445,15 @@ private fun SeekBar(
             )
         }
     } else {
+        val maxValue = if (enabled) duration.toFloat() else 1f
+        val sliderValue = if (enabled) position.toFloat().coerceIn(0f, maxValue) else 0f
+        val sliderState = remember(maxValue) { SliderState(value = sliderValue, trackRange = 0f..maxValue) }
+        sliderState.value = sliderValue
         Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) {
             Slider(
-                value = if (enabled) position.toFloat().coerceIn(0f, duration.toFloat()) else 0f,
+                state = sliderState,
                 onValueChange = { onPreview(it.toDouble()) },
                 onValueChangeFinished = { onSeek(position) },
-                valueRange = 0f..(if (enabled) duration.toFloat() else 1f),
                 enabled = enabled,
                 modifier = Modifier.fillMaxWidth(),
             )

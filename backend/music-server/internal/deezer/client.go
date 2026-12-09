@@ -18,11 +18,10 @@ import (
 )
 
 const (
-	gwURL         = "https://www.deezer.com/ajax/gw-light.php"
-	legacyAPIURL  = "https://api.deezer.com"
-	mediaAPIURL   = "https://media.deezer.com/v1/get_url"
-	userAgent     = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-	maxTrackBytes = 1024 * 1024 * 1024
+	gwURL        = "https://www.deezer.com/ajax/gw-light.php"
+	legacyAPIURL = "https://api.deezer.com"
+	mediaAPIURL  = "https://media.deezer.com/v1/get_url"
+	userAgent    = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
 	relogInterval = 30 * time.Second
 	maxRedirects  = 10
@@ -208,11 +207,10 @@ func (c *Client) loginLocked(ctx context.Context) error {
 			CheckForm string `json:"checkForm"`
 			OfferName string `json:"OFFER_NAME"`
 			User      struct {
-				UserID      any    `json:"USER_ID"`
-				BlogName    string `json:"BLOG_NAME"`
-				UserPicture string `json:"USER_PICTURE"`
-				OfferName   string `json:"OFFER_NAME"`
-				Options     struct {
+				UserID    any    `json:"USER_ID"`
+				BlogName  string `json:"BLOG_NAME"`
+				OfferName string `json:"OFFER_NAME"`
+				Options   struct {
 					LicenseToken string `json:"license_token"`
 					OfferName    string `json:"offer_name"`
 					AdsAudio     bool   `json:"ads_audio"`
@@ -245,12 +243,6 @@ func (c *Client) loginLocked(ctx context.Context) error {
 	if uid == 0 {
 		c.user = nil
 	} else {
-		var img string
-		pic := parsed.Results.User.UserPicture
-		if pic != "" && !isAllZeros(pic) {
-			img = fmt.Sprintf("https://e-cdns-images.dzcdn.net/images/user/%s/250x250-000000-80-0-0.jpg", pic)
-		}
-
 		offer := strings.ToLower(firstNonEmpty(
 			parsed.Results.OfferName,
 			parsed.Results.User.OfferName,
@@ -261,9 +253,7 @@ func (c *Client) loginLocked(ctx context.Context) error {
 			strings.Contains(offer, "kostenlos") || (offer == "" && hasAds)
 
 		c.user = &UserInfo{
-			ID:            uid,
 			Name:          firstNonEmpty(parsed.Results.User.BlogName, "Unknown"),
-			Image:         img,
 			IsFreeAccount: isFree,
 		}
 
@@ -273,15 +263,6 @@ func (c *Client) loginLocked(ctx context.Context) error {
 	}
 
 	return nil
-}
-
-func isAllZeros(s string) bool {
-	for _, c := range s {
-		if c != '0' {
-			return false
-		}
-	}
-	return true
 }
 
 func firstNonEmpty(vals ...string) string {
@@ -403,8 +384,8 @@ func (c *Client) GetTrackData(ctx context.Context, trackID string) (map[string]a
 	return data, nil
 }
 
-func (c *Client) GetTrackDownloadURL(ctx context.Context, trackData map[string]any, quality string, fallback bool) (string, string, error) {
-	u, q, err := c.resolveTrackURL(ctx, trackData, quality, fallback)
+func (c *Client) GetTrackDownloadURL(ctx context.Context, trackData map[string]any, quality string) (string, string, error) {
+	u, q, err := c.resolveTrackURL(ctx, trackData, quality)
 	if err == nil {
 		return u, q, nil
 	}
@@ -414,7 +395,7 @@ func (c *Client) GetTrackDownloadURL(ctx context.Context, trackData map[string]a
 		if fbSngID == "" {
 			return "", "", err
 		}
-		fbU, fbQ, fbErr := c.resolveTrackURL(ctx, fbData, quality, fallback)
+		fbU, fbQ, fbErr := c.resolveTrackURL(ctx, fbData, quality)
 		if fbErr == nil {
 			trackData["SNG_ID"] = fbSngID
 			if fbMD5 := extractVal(fbData["MD5_ORIGIN"]); fbMD5 != "" {
@@ -444,18 +425,16 @@ func (c *Client) extractFallbackData(ctx context.Context, trackData map[string]a
 	return nil
 }
 
-func (c *Client) resolveTrackURL(ctx context.Context, data map[string]any, quality string, fallback bool) (string, string, error) {
+func (c *Client) resolveTrackURL(ctx context.Context, data map[string]any, quality string) (string, string, error) {
 	trackToken, _ := data["TRACK_TOKEN"].(string)
 
 	if trackToken != "" {
-		if u, fmtQuality, ok := c.getMediaURL(ctx, trackToken, quality, false); ok {
+		if u, fmtQuality, ok := c.getMediaURL(ctx, trackToken, quality); ok {
 			return u, fmtQuality, nil
 		}
-		if fallback {
-			for _, fbq := range FallbackQualities(quality) {
-				if u, fmtQuality, ok := c.getMediaURL(ctx, trackToken, fbq, false); ok {
-					return u, fmtQuality, nil
-				}
+		for _, fbq := range FallbackQualities(quality) {
+			if u, fmtQuality, ok := c.getMediaURL(ctx, trackToken, fbq); ok {
+				return u, fmtQuality, nil
 			}
 		}
 	}
@@ -481,10 +460,6 @@ func (c *Client) resolveTrackURL(ctx context.Context, data map[string]any, quali
 		return directURL, quality, nil
 	}
 
-	if !fallback {
-		return "", "", errors.New("track not available in requested quality")
-	}
-
 	for _, fbq := range FallbackQualities(quality) {
 		fbCode := QualityCode(fbq)
 		fbURL, err := EncryptDownloadURL(md5Origin, fbCode, sngID, mediaVersion)
@@ -496,7 +471,7 @@ func (c *Client) resolveTrackURL(ctx context.Context, data map[string]any, quali
 	return "", "", errors.New("no working download URL found for track")
 }
 
-func (c *Client) getMediaURL(ctx context.Context, trackToken, quality string, fallback bool) (string, string, bool) {
+func (c *Client) getMediaURL(ctx context.Context, trackToken, quality string) (string, string, bool) {
 	licenseToken := c.currentLicense()
 	if licenseToken == "" {
 		licenseToken = c.refreshLicense(ctx, "")
@@ -505,14 +480,14 @@ func (c *Client) getMediaURL(ctx context.Context, trackToken, quality string, fa
 		return "", "", false
 	}
 
-	streamURL, fmtQ, statusCode, errCode, ok := c.doGetMediaURL(ctx, trackToken, licenseToken, quality, fallback)
+	streamURL, fmtQ, statusCode, errCode, ok := c.doGetMediaURL(ctx, trackToken, licenseToken, quality)
 	if ok {
 		return streamURL, fmtQ, true
 	}
 
 	if statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden || errCode == 2002 {
 		if newLic := c.refreshLicense(ctx, licenseToken); newLic != "" && newLic != licenseToken {
-			if u2, q2, _, _, ok2 := c.doGetMediaURL(ctx, trackToken, newLic, quality, fallback); ok2 {
+			if u2, q2, _, _, ok2 := c.doGetMediaURL(ctx, trackToken, newLic, quality); ok2 {
 				return u2, q2, true
 			}
 		}
@@ -521,16 +496,9 @@ func (c *Client) getMediaURL(ctx context.Context, trackToken, quality string, fa
 	return "", "", false
 }
 
-func (c *Client) doGetMediaURL(ctx context.Context, trackToken, licenseToken, quality string, fallback bool) (streamURL, fmtQuality string, statusCode int, errorCode int, ok bool) {
+func (c *Client) doGetMediaURL(ctx context.Context, trackToken, licenseToken, quality string) (streamURL, fmtQuality string, statusCode int, errorCode int, ok bool) {
 	formats := []map[string]any{
 		{"cipher": "BF_CBC_STRIPE", "format": quality},
-	}
-	if fallback {
-		for _, q := range FallbackQualities(quality) {
-			formats = append(formats, map[string]any{
-				"cipher": "BF_CBC_STRIPE", "format": q,
-			})
-		}
 	}
 
 	body := map[string]any{
@@ -667,7 +635,7 @@ func (c *Client) DownloadTrack(ctx context.Context, trackID, dstPath string, max
 	track = parseTrackFromGW(trackData)
 
 	preferred := c.PreferredQuality()
-	downloadURL, actualQuality, err := c.GetTrackDownloadURL(ctx, trackData, preferred, true)
+	downloadURL, actualQuality, err := c.GetTrackDownloadURL(ctx, trackData, preferred)
 	if err != nil {
 		return "", "", nil, fmt.Errorf("resolve download url: %w", err)
 	}
@@ -735,8 +703,6 @@ func (c *Client) DownloadTrack(ctx context.Context, trackID, dstPath string, max
 
 func parseTrackFromGW(data map[string]any) *Track {
 	id, _ := strconv.ParseInt(extractVal(data["SNG_ID"]), 10, 64)
-	albumID, _ := strconv.ParseInt(extractVal(data["ALB_ID"]), 10, 64)
-	artistID, _ := strconv.ParseInt(extractVal(data["ART_ID"]), 10, 64)
 
 	title := extractVal(data["SNG_TITLE"])
 	if version := extractVal(data["VERSION"]); version != "" {
@@ -764,9 +730,7 @@ func parseTrackFromGW(data map[string]any) *Track {
 		ID:            id,
 		Title:         strings.TrimSpace(title),
 		Artist:        strings.TrimSpace(extractVal(data["ART_NAME"])),
-		ArtistID:      artistID,
 		Album:         strings.TrimSpace(extractVal(data["ALB_TITLE"])),
-		AlbumID:       albumID,
 		Duration:      duration,
 		TrackPosition: trackPos,
 		DiskNumber:    discNum,

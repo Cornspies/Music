@@ -10,9 +10,7 @@ const (
 )
 
 type UserInfo struct {
-	ID            uint64 `json:"id"`
 	Name          string `json:"name"`
-	Image         string `json:"image,omitempty"`
 	IsFreeAccount bool   `json:"isFreeAccount"`
 }
 
@@ -20,9 +18,7 @@ type Track struct {
 	ID            int64   `json:"id"`
 	Title         string  `json:"title"`
 	Artist        string  `json:"artist"`
-	ArtistID      int64   `json:"artistId,omitempty"`
 	Album         string  `json:"album"`
-	AlbumID       int64   `json:"albumId,omitempty"`
 	Duration      float64 `json:"duration"`
 	TrackPosition int     `json:"trackPosition,omitempty"`
 	DiskNumber    int     `json:"diskNumber,omitempty"`
@@ -50,10 +46,8 @@ func (t *Track) BestCoverURL() string {
 }
 
 type Album struct {
-	ID          int64   `json:"id"`
 	Title       string  `json:"title"`
 	Artist      string  `json:"artist"`
-	ArtistID    int64   `json:"artistId,omitempty"`
 	CoverSmall  string  `json:"coverSmall,omitempty"`
 	CoverMedium string  `json:"coverMedium,omitempty"`
 	CoverBig    string  `json:"coverBig,omitempty"`
@@ -64,53 +58,10 @@ type Album struct {
 	Tracks      []Track `json:"tracks,omitempty"`
 }
 
-func (a *Album) BestCoverURL() string {
-	if a.CoverXL != "" {
-		return a.CoverXL
-	}
-	if a.CoverBig != "" {
-		return a.CoverBig
-	}
-	if a.CoverMedium != "" {
-		return a.CoverMedium
-	}
-	return a.CoverSmall
-}
-
 type Playlist struct {
-	ID          int64   `json:"id"`
-	Title       string  `json:"title"`
-	Creator     string  `json:"creator,omitempty"`
-	CoverSmall  string  `json:"coverSmall,omitempty"`
-	CoverMedium string  `json:"coverMedium,omitempty"`
-	CoverBig    string  `json:"coverBig,omitempty"`
-	CoverXL     string  `json:"coverXl,omitempty"`
-	NbTracks    int     `json:"nbTracks,omitempty"`
-	Tracks      []Track `json:"tracks,omitempty"`
-}
-
-func (p *Playlist) BestCoverURL() string {
-	if p.CoverXL != "" {
-		return p.CoverXL
-	}
-	if p.CoverBig != "" {
-		return p.CoverBig
-	}
-	if p.CoverMedium != "" {
-		return p.CoverMedium
-	}
-	return p.CoverSmall
-}
-
-type Artist struct {
-	ID            int64  `json:"id"`
-	Name          string `json:"name"`
-	PictureSmall  string `json:"pictureSmall,omitempty"`
-	PictureMedium string `json:"pictureMedium,omitempty"`
-	PictureBig    string `json:"pictureBig,omitempty"`
-	PictureXL     string `json:"pictureXl,omitempty"`
-	NbAlbums      int    `json:"nbAlbums,omitempty"`
-	NbFans        int    `json:"nbFans,omitempty"`
+	Title    string  `json:"title"`
+	NbTracks int     `json:"nbTracks,omitempty"`
+	Tracks   []Track `json:"tracks,omitempty"`
 }
 
 func IsKnownQuality(quality string) bool {

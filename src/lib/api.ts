@@ -68,8 +68,8 @@ export class ApiError extends Error {
 
 // The reverse proxy answered: the server is down for maintenance or not
 // responding. The banner shows it and checks back until the server answers.
-export class ServerDownError extends Error {
-  constructor(readonly down: ServerDown) {
+class ServerDownError extends Error {
+  constructor(down: ServerDown) {
     super(serverDownMessage(down))
   }
 }

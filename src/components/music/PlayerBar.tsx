@@ -10,7 +10,6 @@ import {
   Play,
   Repeat,
   Repeat1,
-  Shuffle,
   SkipBack,
   SkipForward,
   SlidersHorizontal,

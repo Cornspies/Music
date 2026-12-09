@@ -36,7 +36,7 @@ function useSleepCountdown(endsAt: number | null): number | null {
   return endsAt === null ? null : Math.max(0, (endsAt - now) / 1000)
 }
 
-export function SleepTimerMenu({ compact = false }: { compact?: boolean }) {
+export function SleepTimerMenu() {
   const sleepEndsAt = usePlayerStore((s) => s.sleepEndsAt)
   const sleepAfterTrack = usePlayerStore((s) => s.sleepAfterTrack)
   const setSleepTimer = usePlayerStore((s) => s.setSleepTimer)
@@ -53,14 +53,13 @@ export function SleepTimerMenu({ compact = false }: { compact?: boolean }) {
           title={active ? "Sleep timer on" : "Sleep timer"}
           className={cn(
             "size-9 rounded-full text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800",
-            active && "text-emerald-400 hover:text-emerald-400",
-            compact && "size-10"
+            active && "text-emerald-400 hover:text-emerald-400"
           )}
         >
           {active ? (
             <MoonStar className="size-4 fill-current sm:size-4" />
           ) : (
-            <Moon className={compact ? "size-5" : "size-4"} />
+            <Moon className="size-4" />
           )}
         </Button>
       </DropdownMenuTrigger>

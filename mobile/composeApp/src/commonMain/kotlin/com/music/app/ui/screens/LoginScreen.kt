@@ -10,10 +10,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -30,7 +32,6 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Checkbox
@@ -60,7 +61,7 @@ fun LoginScreen() {
         if (linkServer != null && otherServer == null) serverUrl = linkServer
     }
     var username by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    val passwordState = rememberTextFieldState()
     var inviteCode by remember { mutableStateOf(linkedInvite ?: "") }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -82,6 +83,7 @@ fun LoginScreen() {
         scope.launch {
             busy = true
             error = null
+            val password = passwordState.text.toString()
             try {
                 if (registerMode) {
                     if (authConfig.inviteRequired && inviteCode.isBlank()) {
@@ -155,13 +157,11 @@ fun LoginScreen() {
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(12.dp))
-        OutlinedTextField(
-            value = password,
-            onValueChange = { password = it },
+        OutlinedSecureTextField(
+            state = passwordState,
             label = { Text("Password") },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(
+                autoCorrectEnabled = false,
                 keyboardType = KeyboardType.Password,
                 imeAction = ImeAction.Done,
             ),
@@ -227,7 +227,7 @@ fun LoginScreen() {
         Spacer(Modifier.height(28.dp))
         Button(
             onClick = { submit() },
-            enabled = !busy && username.isNotBlank() && password.isNotBlank(),
+            enabled = !busy && username.isNotBlank() && passwordState.text.isNotBlank(),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp),

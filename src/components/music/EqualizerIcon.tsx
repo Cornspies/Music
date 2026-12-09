@@ -5,13 +5,11 @@ import { usePlayerStore } from "@/stores/player"
 
 export function EqualizerIcon({
   playing,
-  className,
 }: {
   playing: boolean
-  className?: string
 }) {
   return (
-    <span className={cn("flex h-3 items-end gap-0.5", className)} aria-hidden="true">
+    <span className="flex h-3 items-end gap-0.5" aria-hidden="true">
       {[0, 1, 2, 3].map((i) => (
         <span
           key={i}

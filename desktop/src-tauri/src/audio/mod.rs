@@ -62,7 +62,6 @@ pub enum Msg {
     },
     Crossfade(f64),
     Stop,
-    Info(Sender<Option<Info>>),
     Snapshot(Sender<Snapshot>),
     Media(String, Option<f64>),
     PreviewPlay {
@@ -124,16 +123,6 @@ pub struct Snapshot {
     pub next: Option<u64>,
     pub position: f64,
     pub duration: Option<f64>,
-    pub playing: bool,
-}
-
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Info {
-    pub device: String,
-    pub sample_rate: u32,
-    pub channels: u16,
-    pub format: String,
     pub playing: bool,
 }
 
@@ -249,11 +238,4 @@ pub fn audio_preview(audio: State<'_, Audio>, url: String, start: f64, until: f6
 #[tauri::command]
 pub fn audio_preview_stop(audio: State<'_, Audio>) {
     audio.send(Msg::PreviewStop);
-}
-
-#[tauri::command(async)]
-pub fn audio_info(audio: State<'_, Audio>) -> Result<Option<Info>, String> {
-    let (reply, answer) = bounded(1);
-    audio.send(Msg::Info(reply));
-    Ok(answer.recv_timeout(Duration::from_secs(2)).ok().flatten())
 }

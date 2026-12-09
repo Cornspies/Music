@@ -35,9 +35,9 @@ export function useMetadataQueue() {
 
 const trackCount = (n: number) => `${n} track${n === 1 ? "" : "s"}`
 
-export function MetadataQueueStatus({ className, showIdle = false }: { className?: string; showIdle?: boolean }) {
+export function MetadataQueueStatus({ className }: { className?: string }) {
   const { status } = useMetadataQueue()
-  return <MetadataQueueLine status={status} className={className} showIdle={showIdle} />
+  return <MetadataQueueLine status={status} className={className} />
 }
 
 export function MetadataQueueLine({

@@ -46,32 +46,6 @@ func TestEncryptDownloadURL(t *testing.T) {
 	}
 }
 
-func TestDecryptBlowfishChunk(t *testing.T) {
-	key := GetBlowfishKey("123456789")
-	cipherBlock, err := blowfish.NewCipher(key)
-	if err != nil {
-		t.Fatalf("blowfish cipher init: %v", err)
-	}
-
-	plaintext := make([]byte, 2048)
-	for i := range plaintext {
-		plaintext[i] = byte(i % 256)
-	}
-
-	mode := cipher.NewCBCEncrypter(cipherBlock, blowfishIV)
-	ciphertext := make([]byte, len(plaintext))
-	mode.CryptBlocks(ciphertext, plaintext)
-
-	decrypted, err := DecryptBlowfishChunk(ciphertext, key)
-	if err != nil {
-		t.Fatalf("decryption failed: %v", err)
-	}
-
-	if !bytes.Equal(plaintext, decrypted) {
-		t.Fatalf("decrypted data did not match plaintext")
-	}
-}
-
 func TestDecryptDeezerStream(t *testing.T) {
 	key := GetBlowfishKey("987654321")
 	cipherBlock, err := blowfish.NewCipher(key)

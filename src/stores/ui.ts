@@ -26,7 +26,7 @@ export type View =
   | "listen"
   | "admin"
 
-export type PlaylistDialogState =
+type PlaylistDialogState =
   | { mode: "create" }
   | { mode: "rename"; id: string; name: string }
   | null

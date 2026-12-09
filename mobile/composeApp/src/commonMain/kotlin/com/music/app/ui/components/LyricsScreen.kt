@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalTime::class)
-
 package com.music.app.ui.components
 
 import androidx.compose.animation.animateColorAsState
@@ -37,6 +35,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -59,10 +58,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.app.LocalAppModel
 import com.music.app.api.LyricLine
 import com.music.app.api.Track
+import com.music.app.nowMs
 import com.music.app.ui.formatDuration
 import com.music.app.ui.theme.lyricsSurface
-import kotlin.time.Clock
-import kotlin.time.ExperimentalTime
 
 internal fun activeIndex(lines: List<LyricLine>, position: Double): Int {
     var idx = -1
@@ -161,15 +159,18 @@ fun LyricsScreen(track: Track, onClose: () -> Unit) {
         val duration = track.duration
         var dragValue by remember { mutableStateOf<Double?>(null) }
         val shown = dragValue ?: position
+        val maxValue = if (duration > 0) duration.toFloat() else 1f
+        val sliderValue = if (duration > 0) shown.toFloat().coerceIn(0f, maxValue) else 0f
+        val sliderState = remember(maxValue) { SliderState(value = sliderValue, trackRange = 0f..maxValue) }
+        sliderState.value = sliderValue
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             Slider(
-                value = if (duration > 0) shown.toFloat().coerceIn(0f, duration.toFloat()) else 0f,
+                state = sliderState,
                 onValueChange = { dragValue = it.toDouble() },
                 onValueChangeFinished = {
                     dragValue?.let { model.seekTo(it) }
                     dragValue = null
                 },
-                valueRange = 0f..(if (duration > 0) duration.toFloat() else 1f),
                 enabled = duration > 0,
                 colors = SliderDefaults.colors(
                     thumbColor = Color.White,
@@ -224,12 +225,12 @@ private fun SyncedLines(lines: List<LyricLine>, current: Int, dim: Color, onSeek
     var following by remember { mutableStateOf(false) }
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
-            if (scrolling && !following) lastUserScroll = Clock.System.now().toEpochMilliseconds()
+            if (scrolling && !following) lastUserScroll = nowMs()
         }
     }
     LaunchedEffect(current) {
         if (current < 0) return@LaunchedEffect
-        if (Clock.System.now().toEpochMilliseconds() - lastUserScroll < 4000) return@LaunchedEffect
+        if (nowMs() - lastUserScroll < 4000) return@LaunchedEffect
         val viewport = listState.layoutInfo.viewportSize.height
         following = true
         try {

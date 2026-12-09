@@ -1,9 +1,7 @@
 package server
 
 import (
-	"crypto/rand"
 	"database/sql"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -39,14 +37,6 @@ type SharedTrack struct {
 }
 
 func sharingDisabled() bool { return config.Flag("MUSIC_DISABLE_SHARING") }
-
-func newShareToken() (string, error) {
-	buf := make([]byte, shareTokenBytes)
-	if _, err := rand.Read(buf); err != nil {
-		return "", err
-	}
-	return base64.RawURLEncoding.EncodeToString(buf), nil
-}
 
 func (s *Server) shareFor(token string) (trackID, createdBy string, ok bool) {
 	var expires string
@@ -127,11 +117,7 @@ func (s *Server) handleCreateTrackShare(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	token, err := newShareToken()
-	if err != nil {
-		s.internalErr(w, "make share token", err)
-		return
-	}
+	token := randomToken(shareTokenBytes)
 	days := body.ExpiresInDays
 	if days <= 0 || days > maxShareDays {
 		days = maxShareDays
@@ -225,7 +211,6 @@ func (s *Server) handleSharedStream(w http.ResponseWriter, r *http.Request) {
 	defer f.Close()
 	w.Header().Set("Content-Type", mimeType)
 	w.Header().Set("Cache-Control", "private, max-age=3600")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
 	http.ServeContent(w, r, fileName, timeZero, f)
 }
 
@@ -249,7 +234,6 @@ func (s *Server) handleSharedCover(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", ct)
-	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "private, max-age=86400")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(b)

@@ -156,7 +156,6 @@ func (s *Server) handleCandidateArtwork(w http.ResponseWriter, r *http.Request) 
 
 	etag := `"cand-` + candidateID + `"`
 	w.Header().Set("Content-Type", ct)
-	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "private, max-age=86400")
 	w.Header().Set("ETag", etag)
 	if r.Header.Get("If-None-Match") == etag {

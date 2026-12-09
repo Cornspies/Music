@@ -6,6 +6,7 @@ import coil3.SingletonImageLoader
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.writeFully
 import io.ktor.utils.io.writer
+import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
@@ -25,6 +26,7 @@ import platform.Foundation.NSDateFormatter
 import platform.Foundation.NSDateFormatterMediumStyle
 import platform.Foundation.NSDateFormatterNoStyle
 import platform.Foundation.NSDateFormatterShortStyle
+import platform.Foundation.create
 import platform.Foundation.dateWithTimeIntervalSince1970
 import platform.Foundation.NSURL
 import platform.UIKit.UIApplication
@@ -42,8 +44,6 @@ import platform.UIKit.UIViewController
 import platform.UIKit.UIWindow
 import platform.darwin.NSObject
 import platform.posix.memcpy
-
-internal actual val canUploadFromDevice: Boolean = true
 
 private var activeDocumentDelegate: NSObject? = null
 private var activeImageDelegate: NSObject? = null
@@ -68,7 +68,7 @@ internal actual fun rememberAudioPickerLauncher(
                 val picked = didPickDocumentsAtURLs.filterIsInstance<NSURL>().map { url ->
                     PickedAudio(
                         name = url.lastPathComponent ?: "upload.mp3",
-                        sizeBytes = fileSize(url),
+                        sizeBytes = fileSizeAt(url.path ?: ""),
                         durationSec = audioDuration(url),
                         handle = url,
                     )
@@ -92,10 +92,10 @@ internal actual fun rememberAudioPickerLauncher(
 }
 
 @OptIn(ExperimentalForeignApi::class)
-private fun fileSize(url: NSURL): Long =
+internal fun fileSizeAt(path: String): Long =
     runCatching {
-        val attrs = platform.Foundation.NSFileManager.defaultManager.attributesOfItemAtPath(url.path ?: "", error = null)
-        (attrs?.get(platform.Foundation.NSFileSize) as? platform.Foundation.NSNumber)?.longValue ?: 0L
+        val attrs = platform.Foundation.NSFileManager.defaultManager.attributesOfItemAtPath(path, error = null)
+        (attrs?.get(platform.Foundation.NSFileSize) as? platform.Foundation.NSNumber)?.longLongValue ?: 0L
     }.getOrDefault(0L)
 
 @OptIn(ExperimentalForeignApi::class)
@@ -122,7 +122,7 @@ internal actual fun PickedAudio.openChannel(): ByteReadChannel {
 }
 
 @OptIn(ExperimentalForeignApi::class)
-private fun NSData.toByteArray(): ByteArray {
+internal fun NSData.toByteArray(): ByteArray {
     val size = length.toInt()
     if (size == 0) return ByteArray(0)
     val out = ByteArray(size)
@@ -130,7 +130,9 @@ private fun NSData.toByteArray(): ByteArray {
     return out
 }
 
-internal actual val canPickImageFromDevice: Boolean = true
+@OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
+internal fun ByteArray.toNSData(): NSData =
+    if (isEmpty()) NSData() else usePinned { NSData.create(bytes = it.addressOf(0), length = size.toULong()) }
 
 internal actual fun appVersionName(): String? = null
 

@@ -46,7 +46,7 @@ func (s *Server) checkMergeTarget(w http.ResponseWriter, viewerID string, drop *
 		return false
 	}
 	var n int
-	err := s.db.QueryRow(`SELECT COUNT(1) FROM tracks t WHERE t.id = ? AND `+visibleTo("t.user_id")+` AND `+sameLibrary("t.user_id"),
+	err := s.db.QueryRow(`SELECT COUNT(1) FROM tracks t WHERE t.id = ? AND `+visibleTo("t.user_id")+` AND `+sameLibrary(),
 		keepID, viewerID, drop.UploadedBy.ID).Scan(&n)
 	if err != nil {
 		s.internalErr(w, "check merge target", err)

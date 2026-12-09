@@ -11,7 +11,7 @@ plugins {
 kotlin {
     android {
         namespace = "com.music.app"
-        compileSdk = 37
+        compileSdk { version = release(37) { minorApiLevel = 2 } }
         minSdk = 27
         androidResources.enable = true
         // commonTest runs on the JVM: ./gradlew :composeApp:testAndroidHostTest
