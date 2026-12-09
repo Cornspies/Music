@@ -2,6 +2,9 @@
 // A few points a listener would notice, newest version first. A version without
 // an entry shows nothing.
 export const WHATS_NEW: Record<string, string[]> = {
+  "0.6.0": [
+    "Search finds your downloaded songs while you're offline",
+  ],
   "0.5.1": [
     "On Linux, audio plays directly through PipeWire and PulseAudio without extra ALSA setup",
   ],

@@ -40,6 +40,7 @@ import com.music.app.api.friendlyError
 import com.music.app.offline.DownloadManager
 import com.music.app.offline.DownloadState
 import com.music.app.offline.OfflineStore
+import com.music.app.offline.searchDownloads
 import com.music.app.player.NowPlayingInfo
 import com.music.app.player.PlayerController
 import io.ktor.http.encodeURLPath
@@ -264,6 +265,8 @@ class AppModel(
     var playlistDetailError by mutableStateOf<String?>(null)
         private set
 
+    var searchQuery by mutableStateOf("")
+    var searchSource by mutableStateOf<String?>(null)
     var searchResults by mutableStateOf<SearchResults?>(null)
         private set
     var searchLoading by mutableStateOf(false)
@@ -488,6 +491,8 @@ class AppModel(
         playlists = null
         publicPlaylists = emptyList()
         playlistDetail = null
+        searchQuery = ""
+        searchSource = null
         searchResults = null
     }
 
@@ -885,12 +890,20 @@ class AppModel(
     private var lastSearchQuery = ""
 
     fun search(query: String) {
-        lastSearchQuery = query.trim()
+        val q = query.trim()
+        lastSearchQuery = q
+        if (offlineMode) {
+            searchResults = searchOffline(q)
+            return
+        }
         scope.launch {
             searchLoading = true
             try {
-                searchResults = api.search(query.trim())
-            } catch (_: Exception) {} finally {
+                val found = api.search(q)
+                if (q == lastSearchQuery) searchResults = found
+            } catch (e: Exception) {
+                if (noteFailure(e) && q == lastSearchQuery) searchResults = searchOffline(q)
+            } finally {
                 searchLoading = false
             }
         }
@@ -904,11 +917,16 @@ class AppModel(
             try {
                 val all = api.search(query, allTracks = true)
                 if (query == lastSearchQuery) searchResults = all
-            } catch (_: Exception) {} finally {
+            } catch (e: Exception) {
+                if (noteFailure(e) && query == lastSearchQuery) searchResults = searchOffline(query)
+            } finally {
                 searchLoading = false
             }
         }
     }
+
+    private fun searchOffline(query: String): SearchResults =
+        searchDownloads(query, downloads.tracks, downloads.downloadedPlaylists)
 
     fun clearSearch() {
         searchResults = null

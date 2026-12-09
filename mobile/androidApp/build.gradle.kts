@@ -27,8 +27,8 @@ android {
         applicationId = "com.cornspies.music"
         minSdk = 27
         targetSdk = 37
-        versionCode = 6
-        versionName = "0.7.1"
+        versionCode = 7
+        versionName = "0.8.0"
 
         manifestPlaceholders["musicHost"] = musicHost.ifEmpty { "music.invalid" }
         manifestPlaceholders["musicDefaultServer"] = if (musicHost.isEmpty()) "" else "https://$musicHost"

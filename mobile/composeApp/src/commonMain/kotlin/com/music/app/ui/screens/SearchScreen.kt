@@ -81,8 +81,8 @@ import kotlin.time.Duration.Companion.milliseconds
 fun SearchScreen() {
     val model = LocalAppModel.current
 
-    var query by remember { mutableStateOf("") }
-    var source by remember { mutableStateOf<String?>(null) }
+    var query by model::searchQuery
+    var source by model::searchSource
     val focusManager = LocalFocusManager.current
 
     LaunchedEffect(Unit) { model.loadDiscoverSources() }
@@ -100,7 +100,7 @@ fun SearchScreen() {
         model.pendingDiscover = null
     }
 
-    LaunchedEffect(query, source, model.discoverSongsOnly) {
+    LaunchedEffect(query, source, model.discoverSongsOnly, model.offlineMode) {
         val trimmed = query.trim()
         val src = source
         if (trimmed.isEmpty()) {
@@ -207,7 +207,7 @@ private fun SearchResults(
         val results = model.searchResults
         if (query.isBlank()) {
             Text(
-                "Search your library.",
+                if (model.offlineMode) "Search your downloads." else "Search your library.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 32.dp, start = 8.dp),
@@ -240,6 +240,11 @@ private fun SearchResults(
                             title = album.name,
                             subtitle = "${album.artist} • ${album.trackCount} tracks • ${formatTotalDuration(album.totalDuration)}",
                             coverTrackId = if (album.hasCover) album.coverTrackId else null,
+                            onClick = if (album.name.isNotBlank() && album.name != "Unknown Album") {
+                                { model.openAlbum(album.name, album.artist) }
+                            } else {
+                                null
+                            },
                         )
                     }
                 }
@@ -251,6 +256,11 @@ private fun SearchResults(
                             title = artist.name,
                             subtitle = "${artist.trackCount} tracks • ${formatTotalDuration(artist.totalDuration)}",
                             coverTrackId = null,
+                            onClick = if (artist.name.isNotBlank() && !artist.name.equals("Unknown Artist", ignoreCase = true)) {
+                                { model.openArtist(artist.name) }
+                            } else {
+                                null
+                            },
                         )
                     }
                 }
@@ -262,6 +272,7 @@ private fun SearchResults(
                             title = playlist.name,
                             subtitle = "${playlist.trackCount} tracks • ${formatTotalDuration(playlist.totalDuration)}",
                             coverTrackId = null,
+                            onClick = { model.push(Screen.PlaylistDetail(playlist.id)) },
                         )
                     }
                 }
@@ -276,7 +287,11 @@ private fun SearchResults(
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
-                                "Try a different search.",
+                                if (model.offlineMode) {
+                                    "Only downloaded songs can be searched while offline."
+                                } else {
+                                    "Try a different search."
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -670,10 +685,12 @@ private fun ResultRow(
     title: String,
     subtitle: String,
     coverTrackId: String?,
+    onClick: (() -> Unit)?,
 ) {
     Row(
         Modifier
             .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -1,11 +1,13 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 import { ListMusic, Loader2, Search, SearchX, X } from "lucide-react"
-import { api } from "@/lib/api"
+import { api, isUnreachable } from "@/lib/api"
 import { formatTotal } from "@/lib/format"
+import { searchDownloads } from "@/lib/search"
 import type { Album, Artist, Playlist, SearchResults } from "@/lib/types"
+import { useOfflineStore } from "@/stores/offline"
 import { useUIStore } from "@/stores/ui"
 import { ArtistImage } from "@/components/music/ArtistImage"
 import { CoverArt } from "@/components/music/CoverArt"
@@ -42,10 +44,12 @@ export function SearchView() {
   const navigate = useUIStore((s) => s.navigate)
   const [expanded, setExpanded] = useState<string | null>(null)
   const [loadingAll, setLoadingAll] = useState(false)
+  const offline = useOfflineStore((s) => s.offline)
+  const downloads = useOfflineStore((s) => s.tracks)
 
   useEffect(() => {
     const q = debounced.trim()
-    if (!q) return
+    if (!q || offline) return
     const controller = new AbortController()
     const load = async () => {
       try {
@@ -56,12 +60,19 @@ export function SearchView() {
       } catch (e) {
         const err = e as Error
         if (err.name === "AbortError") return
-        toast.error(err.message)
+        if (isUnreachable(err)) useOfflineStore.getState().setOffline(true)
+        else toast.error(err.message)
       }
     }
     load()
     return () => controller.abort()
-  }, [debounced])
+  }, [debounced, offline])
+
+  const local = useMemo(
+    () => (offline && debounced.trim() ? searchDownloads(debounced, downloads) : null),
+    [offline, debounced, downloads]
+  )
+  const shown = offline ? local : results
 
   useEffect(() => {
     const onFocusRequest = () => inputRef.current?.focus()
@@ -70,19 +81,20 @@ export function SearchView() {
   }, [])
 
   const q = query.trim()
-  const trackTotal = results ? (results.tracksTotal ?? results.tracks.length) : 0
+  const trackTotal = shown ? (shown.tracksTotal ?? shown.tracks.length) : 0
 
   const showAllTracks = async () => {
-    if (!results) return
+    if (!shown) return
     const forQuery = q
-    if (results.tracks.length < trackTotal) {
+    if (shown.tracks.length < trackTotal) {
       setLoadingAll(true)
       try {
         const all = await api<SearchResults>(`/api/search?q=${encodeURIComponent(forQuery)}&tracks=all`)
         if (inputRef.current?.value.trim() !== forQuery) return
         setResults(all)
       } catch (e) {
-        toast.error((e as Error).message)
+        if (isUnreachable(e)) useOfflineStore.getState().setOffline(true)
+        else toast.error((e as Error).message)
         return
       } finally {
         setLoadingAll(false)
@@ -92,11 +104,11 @@ export function SearchView() {
   }
 
   const hasResults =
-    results &&
-    (results.tracks.length > 0 ||
-      results.albums.length > 0 ||
-      results.artists.length > 0 ||
-      results.playlists.length > 0)
+    shown &&
+    (shown.tracks.length > 0 ||
+      shown.albums.length > 0 ||
+      shown.artists.length > 0 ||
+      shown.playlists.length > 0)
 
   return (
     <div className="p-4 md:p-6">
@@ -136,9 +148,11 @@ export function SearchView() {
         {!q ? (
           <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-zinc-800 bg-zinc-900/40 px-6 py-12 text-center">
             <Search className="size-8 text-zinc-600" aria-hidden="true" />
-            <p className="text-sm font-medium text-zinc-300">Search your library</p>
+            <p className="text-sm font-medium text-zinc-300">
+              {offline ? "Search your downloads" : "Search your library"}
+            </p>
           </div>
-        ) : !results ? (
+        ) : !shown ? (
           <div className="flex flex-col gap-2">
             {Array.from({ length: 4 }).map((_, i) => (
               <Skeleton key={i} className="h-14 w-full rounded-lg" />
@@ -148,26 +162,29 @@ export function SearchView() {
           <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-zinc-800 px-6 py-12 text-center">
             <SearchX className="size-8 text-zinc-600" aria-hidden="true" />
             <p className="text-sm font-medium text-zinc-300">No results for “{q}”</p>
+            {offline ? (
+              <p className="text-xs text-zinc-500">Only downloaded songs can be searched while offline.</p>
+            ) : null}
           </div>
         ) : (
           <>
-            {results!.artists.length > 0 && (
+            {shown!.artists.length > 0 && (
               <Section title="Artists">
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
-                  {results!.artists.map((artist: Artist) => (
+                  {shown!.artists.map((artist: Artist) => (
                     <ArtistResult key={artist.name} artist={artist} />
                   ))}
                 </div>
               </Section>
             )}
 
-            {results!.tracks.length > 0 && (
+            {shown!.tracks.length > 0 && (
               <Section title="Tracks">
                 {expanded === q ? (
-                  <VirtualTrackList tracks={results!.tracks} />
+                  <VirtualTrackList tracks={shown!.tracks} />
                 ) : (
                   <>
-                    <TrackList tracks={results!.tracks} limit={10} />
+                    <TrackList tracks={shown!.tracks} limit={10} />
                     {trackTotal > 10 ? (
                       <Button
                         variant="ghost"
@@ -185,20 +202,20 @@ export function SearchView() {
               </Section>
             )}
 
-            {results!.albums.length > 0 && (
+            {shown!.albums.length > 0 && (
               <Section title="Albums">
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
-                  {results!.albums.map((album: Album) => (
+                  {shown!.albums.map((album: Album) => (
                     <AlbumResult key={`${album.name}|${album.artist}`} album={album} />
                   ))}
                 </div>
               </Section>
             )}
 
-            {results!.playlists.length > 0 && (
+            {shown!.playlists.length > 0 && (
               <Section title="Playlists">
                 <div className="flex flex-col gap-1">
-                  {results!.playlists.map((playlist: Playlist) => (
+                  {shown!.playlists.map((playlist: Playlist) => (
                     <button
                       key={playlist.id}
                       type="button"

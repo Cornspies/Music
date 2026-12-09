@@ -4,6 +4,12 @@ package com.music.app
 // points a listener would notice, newest version first. A version without an
 // entry shows nothing.
 internal val WHATS_NEW: Map<String, List<String>> = mapOf(
+    "0.8.0" to listOf(
+        "Search finds your downloaded songs while you're offline",
+        "Playlists have a Shuffle button",
+        "Tap an album, artist or playlist in search results to open it",
+        "CarPlay shows covers, and its player has shuffle and repeat buttons",
+    ),
     "0.7.0" to listOf(
         "Hold a song to play it next or add it to the queue",
         "Playlists have an Add to queue button",

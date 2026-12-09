@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -36,6 +37,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -226,6 +228,7 @@ fun PlaylistDetailScreen(screen: Screen.PlaylistDetail) {
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Button(
                         onClick = { model.playAll(detail.tracks, playContext = "playlist:${detail.id}") },
@@ -235,14 +238,19 @@ fun PlaylistDetailScreen(screen: Screen.PlaylistDetail) {
                         Spacer(Modifier.size(4.dp))
                         Text("Play all")
                     }
+                    OutlinedButton(
+                        onClick = {
+                            model.playAll(detail.tracks, playContext = "playlist:${detail.id}", shuffled = true)
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Filled.Shuffle, contentDescription = null)
+                        Spacer(Modifier.size(4.dp))
+                        Text("Shuffle")
+                    }
                     if (model.listen.session?.canControl != false) {
-                        OutlinedButton(
-                            onClick = { model.addToQueue(detail.tracks) },
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = null)
-                            Spacer(Modifier.size(4.dp))
-                            Text("Add to queue")
+                        OutlinedIconButton(onClick = { model.addToQueue(detail.tracks) }) {
+                            Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = "Add to queue")
                         }
                     }
                 }
