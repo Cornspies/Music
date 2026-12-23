@@ -94,7 +94,7 @@ func (s *Server) handleTrackFileTags(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"changes": fileTagChanges(t, readMetadata(filepath.Join(s.dataDir, filePath))),
+		"changes": fileTagChanges(t, readTextTags(filepath.Join(s.dataDir, filePath))),
 	})
 }
 

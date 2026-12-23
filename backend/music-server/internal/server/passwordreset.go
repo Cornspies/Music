@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -65,6 +64,13 @@ func (s *Server) createPasswordReset(userID, createdBy string) (*PasswordReset, 
 	return &PasswordReset{Code: code, Username: username, ExpiresAt: expires}, nil
 }
 
+// dropPasswordResets voids reset links that weren't used yet. They would
+// otherwise still open the account after its owner locked everyone else out.
+func (s *Server) dropPasswordResets(userID string) error {
+	_, err := s.db.Exec(`DELETE FROM password_resets WHERE user_id = ?`, userID)
+	return err
+}
+
 func (s *Server) CreatePasswordResetFor(username string) (*PasswordReset, error) {
 	var id string
 	err := s.db.QueryRow(`SELECT id FROM users WHERE username = ? AND id <> ?`,
@@ -99,11 +105,11 @@ func (s *Server) handleAdminCreatePasswordReset(w http.ResponseWriter, r *http.R
 }
 
 func (s *Server) handleCheckPasswordReset(w http.ResponseWriter, r *http.Request) {
-	if blocked, retry := rateLimitAuth(r); blocked {
-		w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
-		writeErr(w, http.StatusTooManyRequests, "too many attempts, try again later")
+	end, ok := beginAuth(w, r, "too many attempts, try again later")
+	if !ok {
 		return
 	}
+	defer end()
 	code := strings.TrimSpace(r.PathValue("code"))
 	_, username, expiresAt, err := s.pendingPasswordReset(code)
 	if errors.Is(err, sql.ErrNoRows) || code == "" {
@@ -118,11 +124,11 @@ func (s *Server) handleCheckPasswordReset(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
-	if blocked, retry := rateLimitAuth(r); blocked {
-		w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
-		writeErr(w, http.StatusTooManyRequests, "too many attempts, try again later")
+	end, ok := beginAuth(w, r, "too many attempts, try again later")
+	if !ok {
 		return
 	}
+	defer end()
 	var req struct {
 		Code     string `json:"code"`
 		Password string `json:"password"`

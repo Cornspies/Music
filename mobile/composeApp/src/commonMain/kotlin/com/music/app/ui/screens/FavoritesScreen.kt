@@ -1,12 +1,11 @@
 package com.music.app.ui.screens
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -17,9 +16,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -43,10 +40,13 @@ import com.music.app.api.Track
 import com.music.app.offline.DownloadState
 import com.music.app.ui.components.EmptyState
 import com.music.app.ui.components.ErrorState
-import com.music.app.ui.components.RefreshableContent
 import com.music.app.ui.components.LoadingBox
+import com.music.app.ui.components.PlayButtons
+import com.music.app.ui.components.RefreshableContent
 import com.music.app.ui.components.TrackRow
+import com.music.app.ui.components.rememberTabListState
 import com.music.app.ui.formatTotalDuration
+import com.music.app.ui.songCount
 import com.music.app.ui.theme.Emerald
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
@@ -71,81 +71,49 @@ fun FavoritesScreen() {
         }
     }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
-    ) {
-        Spacer(Modifier.height(24.dp))
+    val list = rememberTabListState()
+    val favorites = model.favorites
+
+    Column(Modifier.fillMaxSize()) {
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Filled.Favorite, contentDescription = null, tint = Emerald)
-            Spacer(Modifier.padding(start = 8.dp))
-            Text(
-                "Favorites",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-            )
-            Spacer(Modifier.weight(1f))
-            val favorites = model.favorites
-            if (!favorites.isNullOrEmpty()) {
-                Button(onClick = { model.playAll(favorites, 0, playContext = "favorites") }) {
-                    Text("Play all")
-                }
-                Spacer(Modifier.padding(start = 8.dp))
-                TextButton(onClick = { model.playAll(favorites, playContext = "favorites", shuffled = true) }) {
-                    Icon(Icons.Filled.Shuffle, contentDescription = null)
-                    Spacer(Modifier.padding(start = 4.dp))
-                    Text("Shuffle")
-                }
-            }
-        }
-        val favorites = model.favorites
-        val total = favorites?.sumOf { it.duration } ?: 0.0
-        if (!favorites.isNullOrEmpty()) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            Column(Modifier.weight(1f)) {
+                Text("Favorites", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 Text(
-                    "${favorites.size} tracks • ${formatTotalDuration(total)}",
-                    style = MaterialTheme.typography.bodySmall,
+                    songCount(favorites?.size ?: 0) +
+                        if (favorites.isNullOrEmpty()) "" else " · ${formatTotalDuration(favorites.sumOf { it.duration })}",
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-                FavoritesDownloadButton(favorites)
-            }
-            model.favoritesDownloadError?.let { message ->
-                Text(
-                    message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
                 )
             }
+            if (!favorites.isNullOrEmpty()) FavoritesDownloadButton(favorites)
         }
-        Spacer(Modifier.height(12.dp))
+        model.favoritesDownloadError?.let { message ->
+            Text(
+                message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+        }
 
         when {
             model.favoritesLoading && favorites == null -> LoadingBox()
             model.favoritesError != null && favorites == null ->
                 ErrorState(model.favoritesError ?: "", onRetry = { model.loadFavorites() })
-            favorites.isNullOrEmpty() ->
-                EmptyState(
-                    icon = Icons.Filled.Favorite,
-                    title = "No favorites yet",
-                )
-            else -> RefreshableContent(
-                isRefreshing = model.favoritesLoading,
-                onRefresh = { model.loadFavorites() },
-            ) {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
+            favorites.isNullOrEmpty() -> EmptyState(Icons.Filled.Favorite, "No favorites yet")
+            else -> {
+                PlayButtons(favorites, "favorites", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
+                RefreshableContent(
+                    isRefreshing = model.favoritesLoading,
+                    onRefresh = { model.loadFavorites() },
                 ) {
-                    items(favorites, key = { it.id }) { track ->
-                        TrackRow(track = track, context = favorites, playContext = "favorites")
+                    LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = 24.dp)) {
+                        items(favorites, key = { it.id }) { track ->
+                            TrackRow(track, favorites, playContext = "favorites")
+                        }
                     }
                 }
             }

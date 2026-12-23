@@ -352,11 +352,11 @@ func (s *Server) handleAuthConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
-	if blocked, retry := rateLimitAuth(r); blocked {
-		w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
-		writeErr(w, http.StatusTooManyRequests, "too many attempts, try again later")
+	end, ok := beginAuth(w, r, "too many attempts, try again later")
+	if !ok {
 		return
 	}
+	defer end()
 
 	var req authRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
@@ -404,6 +404,18 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	giveBack, ok, retry := takeRegistration(r)
+	if !ok {
+		writeTooMany(w, retry, "too many attempts, try again later")
+		return
+	}
+	created := false
+	defer func() {
+		if !created {
+			giveBack()
+		}
+	}()
+
 	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
 	if err != nil {
 		s.internalErr(w, "hash password", err)
@@ -411,13 +423,15 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	id := uuid.NewString()
 	createdAt := nowRFC3339()
-	role := roleUser
-	var total int
-	if err := s.db.QueryRow(`SELECT COUNT(1) FROM users WHERE id <> ?`, deletedUserID).Scan(&total); err == nil && total == 0 {
-		role = roleAdmin
-	}
-	if _, err := s.db.Exec(`INSERT INTO users (id, username, password_hash, created_at, role) VALUES (?,?,?,?,?)`,
-		id, username, string(hash), createdAt, role); err != nil {
+	// The first account runs the server. Deciding that while inserting keeps
+	// two sign-ups at the same moment from both getting it.
+	if _, err := s.db.Exec(`INSERT INTO users (id, username, password_hash, created_at, role)
+		VALUES (?,?,?,?, CASE WHEN EXISTS (SELECT 1 FROM users WHERE id <> ?) THEN ? ELSE ? END)`,
+		id, username, string(hash), createdAt, deletedUserID, roleUser, roleAdmin); err != nil {
+		if isUniqueViolation(err) {
+			writeErr(w, http.StatusConflict, "username already taken")
+			return
+		}
 		s.internalErr(w, "insert user", err)
 		return
 	}
@@ -429,8 +443,14 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	noteRegistration(r)
+	created = true
 
+	info, err := s.lookupAuthInfo(id)
+	if err != nil {
+		s.internalErr(w, "lookup user", err)
+		return
+	}
+	role := info.role
 	user := &User{ID: id, Username: username, Role: role}
 	token, err := s.issueToken(user, time.Time{})
 	if err != nil {
@@ -449,11 +469,11 @@ var dummyHash = func() []byte {
 }()
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
-	if blocked, retry := rateLimitAuth(r); blocked {
-		w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
-		writeErr(w, http.StatusTooManyRequests, "too many sign-in attempts, try again later")
+	end, ok := beginAuth(w, r, "too many sign-in attempts, try again later")
+	if !ok {
 		return
 	}
+	defer end()
 
 	var req authRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
@@ -461,9 +481,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	username := strings.ToLower(strings.TrimSpace(req.Username))
-	if locked, retry := accountLocked(loginKey(username)); locked && !isKnownClient(username, r) {
-		w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
-		writeErr(w, http.StatusTooManyRequests, "too many sign-in attempts for this account, try again later")
+	endAccount, ok, retry := beginAccountAuth(loginKey(username))
+	defer endAccount()
+	if !ok && !isKnownClient(username, r) {
+		writeTooMany(w, retry, "too many sign-in attempts for this account, try again later")
 		return
 	}
 
@@ -535,7 +556,12 @@ func (s *Server) handleMediaToken(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleLogoutAll(w http.ResponseWriter, r *http.Request) {
-	if err := s.bumpTokenVersion(userFrom(r).ID); err != nil {
+	u := userFrom(r)
+	if err := s.dropPasswordResets(u.ID); err != nil {
+		s.internalErr(w, "drop password resets", err)
+		return
+	}
+	if err := s.bumpTokenVersion(u.ID); err != nil {
 		s.internalErr(w, "revoke tokens", err)
 		return
 	}
@@ -548,10 +574,11 @@ type changePasswordRequest struct {
 }
 
 func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
-	if blocked, _ := rateLimitAuth(r); blocked {
-		writeErr(w, http.StatusTooManyRequests, "too many attempts, try again later")
+	end, ok := beginAuth(w, r, "too many attempts, try again later")
+	if !ok {
 		return
 	}
+	defer end()
 	u := userFrom(r)
 	var req changePasswordRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
@@ -581,6 +608,10 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		s.internalErr(w, "hash password", err)
 		return
 	}
+	if err := s.dropPasswordResets(u.ID); err != nil {
+		s.internalErr(w, "drop password resets", err)
+		return
+	}
 	if _, err := s.db.Exec(`UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?`,
 		string(newHash), u.ID); err != nil {
 		s.internalErr(w, "update password", err)
@@ -594,6 +625,16 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"token": token})
+}
+
+// writeStatusErr answers with a statusError's own words, or with a 500.
+func (s *Server) writeStatusErr(w http.ResponseWriter, ctx string, err error) {
+	var status *statusError
+	if errors.As(err, &status) {
+		writeErr(w, status.code, status.msg)
+		return
+	}
+	s.internalErr(w, ctx, err)
 }
 
 func (s *Server) internalErr(w http.ResponseWriter, ctx string, err error) {

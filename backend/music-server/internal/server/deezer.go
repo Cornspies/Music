@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -347,9 +346,8 @@ func (d *deezerSource) fetchDirect(ctx context.Context, id string) (*sourceDownl
 		}
 		args = append(args, "-c", "copy", finalPath)
 
-		cmd := exec.CommandContext(ctx, bin, args...)
-		if msg, cerr := cmd.CombinedOutput(); cerr != nil {
-			logErr("deezer ffmpeg tag", fmt.Errorf("%v: %s", cerr, strings.TrimSpace(string(msg))))
+		if msg, cerr := runFFmpeg(ctx, bin, args...); cerr != nil {
+			logErr("deezer ffmpeg tag", fmt.Errorf("%v: %s", cerr, msg))
 			finalPath = rawPath + ext
 			_ = os.Rename(rawPath, finalPath)
 		} else {

@@ -31,7 +31,6 @@ import com.music.app.api.PlaylistDetail
 import com.music.app.api.SearchResults
 import com.music.app.api.Stats
 import com.music.app.ui.components.AvatarCrop
-import com.music.app.api.toPlaylist
 import com.music.app.api.TokenStore
 import com.music.app.api.Track
 import com.music.app.api.User
@@ -44,6 +43,12 @@ import com.music.app.offline.searchDownloads
 import com.music.app.player.NowPlayingInfo
 import com.music.app.player.PlayerController
 import io.ktor.http.encodeURLPath
+import com.music.app.ui.LibraryGroups
+import com.music.app.ui.components.Prompt
+import com.music.app.ui.components.Sheet
+import com.music.app.ui.components.playlistAddMessage
+import com.music.app.ui.songCount
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -55,10 +60,14 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.DurationUnit
 import kotlin.time.TimeMark
@@ -66,9 +75,9 @@ import kotlin.time.TimeSource
 
 enum class RepeatMode { OFF, ALL, ONE }
 
-enum class ShuffleMode { OFF, RANDOM, NO_REPEAT }
-
 private const val KEY_SWIPE_TO_DELETE = "ui.swipeToDelete"
+private const val KEY_SWIPE_TO_QUEUE = "ui.swipeToQueue"
+private const val KEY_LAST_PLAYLIST = "ui.lastPlaylist"
 private const val KEY_SONGS_ONLY = "discover.songsOnly"
 private const val HOME_RETRIES = 4
 private const val HOME_RETRY_MS = 5_000L
@@ -78,10 +87,14 @@ private const val UPDATE_CHECK_INTERVAL_MS = 6L * 60 * 60 * 1000
 private const val CHANGE_CHECK_INTERVAL_MS = 30_000L
 private const val RECONNECT_CHECK_INTERVAL_MS = 60_000L
 private const val PLAYBACK_SYNC_INTERVAL_MS = 5L * 60_000L
-private const val SHUFFLE_HISTORY_MAX = 500
 private const val SAVED_QUEUE_MAX = 500
 private const val DEFAULT_LIBRARY_SORT = "created"
 private val LIBRARY_SORTS = setOf("created", "title", "artist", "plays", "recent")
+
+// How long the library is kept up to date from its changes alone. Play counts
+// and uploader names aren't among those.
+private val LIBRARY_RELOAD = 30.minutes
+private const val PLAYLIST_ADD_MAX = 5_000
 private const val PAUSE_SETTLE_MS = 2_000L
 
 private const val SESSION_DRIFT_SEC = 1.5
@@ -90,6 +103,9 @@ private val SESSION_DRIFT_COOLDOWN = 5.seconds
 private const val MEDIA_TOKEN_CHECK_INTERVAL_MS = 5L * 60_000L
 
 class InsecureServerException(message: String) : Exception(message)
+
+// A short message at the edge of the screen, with a button if [action] names one.
+class Notice(val text: String, val action: String? = null, val onAction: () -> Unit = {})
 
 fun isPrivateHost(host: String): Boolean {
     val h = host.trim().trimStart('[').trimEnd(']').lowercase()
@@ -125,12 +141,12 @@ class AppModel(
 
     val downloads = DownloadManager(api, localStore)
 
-    private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    private val _notices = MutableSharedFlow<Notice>(extraBufferCapacity = 8)
 
-    val notices: SharedFlow<String> = _notices
+    val notices: SharedFlow<Notice> = _notices
 
-    fun notify(message: String) {
-        _notices.tryEmit(message)
+    fun notify(message: String, action: String? = null, onAction: () -> Unit = {}) {
+        _notices.tryEmit(Notice(message, action, onAction))
     }
 
     val listen = ListenTogether(
@@ -139,7 +155,7 @@ class AppModel(
         myId = { user?.id },
         follow = ::followSession,
         left = { message -> leftSession(message) },
-        notify = ::notify,
+        notify = { message -> notify(message) },
     )
 
     var listenInvite by mutableStateOf<String?>(null)
@@ -151,6 +167,18 @@ class AppModel(
         swipeToDelete = on
         localStore.saveMeta(KEY_SWIPE_TO_DELETE, if (on) "1" else null)
     }
+
+    var swipeToQueue by mutableStateOf(localStore.loadMeta(KEY_SWIPE_TO_QUEUE) != "0")
+        private set
+
+    fun updateSwipeToQueue(on: Boolean) {
+        swipeToQueue = on
+        localStore.saveMeta(KEY_SWIPE_TO_QUEUE, if (on) null else "0")
+    }
+
+    // The bottom sheet and the question that are open, see SheetHost.
+    var sheet by mutableStateOf<Sheet?>(null)
+    var prompt by mutableStateOf<Prompt?>(null)
 
     var whatsNew by mutableStateOf(
         whatsNew(localStore.loadMeta(KEY_VERSION_SEEN), appVersionName(), signedIn = store.loadToken() != null),
@@ -274,20 +302,19 @@ class AppModel(
 
     var currentTrack by mutableStateOf<Track?>(null)
         private set
-    var queue by mutableStateOf<List<Track>>(emptyList())
-        private set
-    var queueIndex by mutableIntStateOf(0)
-        private set
 
-    private var shuffleOn by mutableStateOf(false)
-    private var shuffleNoRepeatOn by mutableStateOf(false)
-    val shuffle: Boolean get() = shuffleOn
-    val shuffleMode: ShuffleMode
-        get() = when {
-            !shuffleOn -> ShuffleMode.OFF
-            shuffleNoRepeatOn -> ShuffleMode.NO_REPEAT
-            else -> ShuffleMode.RANDOM
-        }
+    private val playQueue = PlayQueue()
+
+    // What plays after the current song, in that order. In a listening
+    // session the queue is the session's, see ListenTogether.
+    val upcoming: List<QueueItem> get() = playQueue.upcoming
+
+    // Every song in the queue, also those that have played.
+    val queuedTracks: List<Track> get() = playQueue.items.map { it.track }
+
+    val shuffleMode: ShuffleMode get() = playQueue.shuffle
+    val shuffle: Boolean get() = shuffleMode != ShuffleMode.OFF
+
     private var repeatState by mutableStateOf(RepeatMode.OFF)
     var repeatMode: RepeatMode
         get() = repeatState
@@ -296,9 +323,6 @@ class AppModel(
             saveContextPref()
         }
 
-    private val shuffleBack = ArrayDeque<String>()
-    private val shuffleForward = ArrayDeque<String>()
-    private val shufflePlayed = mutableSetOf<String>()
     private var playContext: String? = null
     private var contextPrefs: Map<String, PlaybackPref> = emptyMap()
 
@@ -466,6 +490,7 @@ class AppModel(
         listenInvite = null
         favoritesDownloadJob?.cancel()
         favoritesDownloadError = null
+        downloadJobs.toList().forEach { it.cancel() }
         store.saveToken(null)
         api.clearMediaToken()
         if (!keepOfflineData) {
@@ -479,13 +504,15 @@ class AppModel(
         listening = null
         unreportedListening = 0.0
         currentTrack = null
-        queue = emptyList()
-        queueIndex = 0
+        playQueue.clear()
+        sheet = null
+        prompt = null
         lastSavedQueueIds = emptyList()
         lastSavedTrackId = null
         backStack.clear()
         backStack.add(Screen.Home)
         tracks = null
+        libraryGroups = null
         stats = null
         favorites = null
         playlists = null
@@ -516,7 +543,7 @@ class AppModel(
             runCatching { api.userPrefs() }.onSuccess { prefs ->
                 tracksSort = prefs["librarySort"]?.takeIf { it in LIBRARY_SORTS } ?: DEFAULT_LIBRARY_SORT
             }
-            loadLibraryInternal(tracksSort)
+            libraryLock.withLock { loadLibraryInternal(tracksSort) }
         }
         scope.launch { loadStatsInternal() }
         scope.launch { loadFavoritesInternal() }
@@ -537,13 +564,23 @@ class AppModel(
     }
 
     fun openArtist(name: String) {
-        if (backStack.lastOrNull() == Screen.NowPlaying) pop()
+        closeOverlays()
         push(Screen.Artist(name))
     }
 
     fun openAlbum(name: String, artist: String) {
-        if (backStack.lastOrNull() == Screen.NowPlaying) pop()
+        closeOverlays()
         push(Screen.Album(name, artist))
+    }
+
+    // In place of the queue, if that is open.
+    fun openPlayer() {
+        closeOverlays()
+        push(Screen.NowPlaying)
+    }
+
+    private fun closeOverlays() {
+        while (backStack.size > 1 && backStack.last().overlay) backStack.removeAt(backStack.size - 1)
     }
 
     fun openSuggestion(suggestion: HomeSuggestion) {
@@ -555,28 +592,98 @@ class AppModel(
 
     fun push(screen: Screen) {
         if (backStack.lastOrNull() != screen) {
-            if (screen != Screen.NowPlaying) clearSelection()
+            if (!screen.overlay) clearSelection()
             backStack.add(screen)
         }
     }
 
     fun pop() {
         if (backStack.size > 1) {
-            if (backStack.last() != Screen.NowPlaying) clearSelection()
+            if (!backStack.last().overlay) clearSelection()
             backStack.removeAt(backStack.size - 1)
         }
     }
 
+    // Counts taps on the tab that is open already: its list goes to the top.
+    var tabTaps by mutableIntStateOf(0)
+        private set
+
     fun selectTab(screen: Screen) {
-        if (backStack.size == 1 && backStack[0] == screen) return
+        if (backStack.size == 1 && backStack[0] == screen) {
+            tabTaps++
+            return
+        }
         clearSelection()
         backStack.clear()
         backStack.add(screen)
     }
 
+    // Loads and syncs of the library run one after another, so an older
+    // answer never lands on top of a newer one.
+    private val libraryLock = Mutex()
+
+    // The newest change the library includes, by the server's clock. Empty
+    // while the list isn't the server's.
+    private var librarySyncedAt = ""
+    private var libraryLoadedAt: TimeMark? = null
+
     fun loadLibrary(sort: String = tracksSort) {
         tracksSort = sort
-        scope.launch { loadLibraryInternal(sort) }
+        scope.launch { libraryLock.withLock { if (sort == tracksSort) loadLibraryInternal(sort) } }
+    }
+
+    // Brings the library up to date. Asks only for what changed since it was
+    // loaded where that is enough: the whole list can be megabytes.
+    fun refreshLibrary() {
+        if (libraryLock.isLocked) return
+        scope.launch { libraryLock.withLock { if (!syncLibrary()) loadLibraryInternal(tracksSort) } }
+    }
+
+    private suspend fun syncLibrary(): Boolean {
+        val list = tracks ?: return false
+        if (offlineMode || libraryLoadedAt?.let { it.elapsedNow() < LIBRARY_RELOAD } != true) return false
+        // Playing a song isn't a change to it, and these orders go by plays.
+        if (tracksSort == "plays" || tracksSort == "recent") return false
+        if (list.any { it.metadataStatus == "queued" || it.metadataStatus == "running" }) return false
+        val since = changesSince(librarySyncedAt) ?: return false
+        val changes = try {
+            api.trackChanges(since)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return false
+        }
+        // The server's clock is behind the list it gave.
+        if (user == null || changes.now < since) return false
+        val merged = withChanges(tracks ?: return false, changes, tracksSort) ?: return false
+        librarySyncedAt = changes.now
+        if (merged === tracks) return true
+        val before = tracks.orEmpty().associateBy { it.id }
+        val changed = changes.tracks.filter { before[it.id] != it }
+        tracks = merged
+        forgetTracks(changes.deleted.toSet())
+        replaceTracks(changed)
+        reloadFavoritesIfChanged(changed)
+        return true
+    }
+
+    // Songs that are gone from the server go from every list that shows them.
+    private fun forgetTracks(ids: Set<String>) {
+        fun List<Track>.others() = filterNot { it.id in ids }
+        tracks = tracks?.others()
+        favorites = favorites?.others()
+        playlistDetail = playlistDetail?.let { it.copy(tracks = it.tracks.others()) }
+        searchResults = searchResults?.let { it.copy(tracks = it.tracks.others()) }
+        if (!listen.active) playQueue.remove(playQueue.items.filter { it.track.id in ids }.mapTo(HashSet()) { it.key })
+    }
+
+    // The library by album and by artist, worked out when a screen needs it.
+    var libraryGroups by mutableStateOf<LibraryGroups?>(null)
+        private set
+
+    suspend fun groupLibrary() {
+        val list = tracks ?: return
+        if (libraryGroups?.library !== list) libraryGroups = withContext(Dispatchers.Default) { LibraryGroups(list) }
     }
 
     fun setLibrarySort(sort: String) {
@@ -591,11 +698,14 @@ class AppModel(
         try {
             val loaded = api.tracks(sort = sort)
             tracks = loaded
+            librarySyncedAt = loaded.maxOfOrNull { it.updatedAt }.orEmpty()
+            libraryLoadedAt = TimeSource.Monotonic.markNow()
             downloads.refreshFrom(loaded)
             noteOnline()
         } catch (e: Exception) {
             if (noteFailure(e)) {
                 tracks = downloads.tracks
+                librarySyncedAt = ""
                 tracksError = null
             } else {
                 tracksError = friendlyError(e)
@@ -744,6 +854,63 @@ class AppModel(
         favoritesDownloadJob?.cancel()
     }
 
+    private val downloadJobs = mutableSetOf<Job>()
+
+    // How many songs of a playlist that is downloading are done, by its id.
+    var playlistDownloads by mutableStateOf<Map<String, Pair<Int, Int>>>(emptyMap())
+        private set
+
+    // Goes on when the screen or sheet it was started from is closed.
+    private fun launchDownload(block: suspend () -> Unit) {
+        val job = attempt(block)
+        downloadJobs.add(job)
+        job.invokeOnCompletion { downloadJobs.remove(job) }
+    }
+
+    fun downloadSong(track: Track, compatible: Boolean? = null) {
+        downloads.clearFailure(track.id)
+        launchDownload {
+            downloads.download(track, compatible)
+            if (downloads.stateOf(track.id) == DownloadState.FAILED) downloads.lastError?.let { notify(it) }
+        }
+    }
+
+    fun downloadSongs(tracks: List<Track>) {
+        val missing = tracks.filter { downloads.stateOf(it.id) != DownloadState.DONE }
+        when {
+            missing.isEmpty() -> return notify("Already downloaded")
+            downloads.waitingForWifi -> return notify("Downloads wait for Wi-Fi")
+        }
+        notify("Downloading ${songCount(missing.size)}")
+        launchDownload {
+            downloads.downloadTracks(missing)
+            val done = missing.count { downloads.stateOf(it.id) == DownloadState.DONE }
+            notify(if (done == missing.size) "Downloaded ${songCount(done)}" else "Downloaded $done of ${songCount(missing.size)}")
+        }
+    }
+
+    fun downloadPlaylist(playlist: Playlist, tracks: List<Track>? = null) {
+        if (playlist.id in playlistDownloads) return
+        if (downloads.waitingForWifi) return notify("Downloads wait for Wi-Fi")
+        playlistDownloads = playlistDownloads + (playlist.id to (0 to 0))
+        launchDownload {
+            try {
+                val list = tracks ?: api.playlist(playlist.id).tracks
+                downloads.downloadPlaylist(playlist, list) { done, total ->
+                    playlistDownloads = playlistDownloads + (playlist.id to (done to total))
+                }
+            } finally {
+                playlistDownloads = playlistDownloads - playlist.id
+            }
+            if (!downloads.isPlaylistDownloaded(playlist.id)) notify(downloads.lastError ?: "Couldn't download all of ${playlist.name}")
+        }
+    }
+
+    fun keepPlaylistOffline(playlist: Playlist, keep: Boolean) = launchDownload {
+        val tracks = if (keep) api.playlist(playlist.id).tracks else emptyList()
+        downloads.setKeptOffline(playlist, tracks, keep)
+    }
+
     fun removeFavoriteDownloads() {
         val tracks = favorites ?: return
         downloads.removeTracks(tracks.map { it.id })
@@ -832,26 +999,11 @@ class AppModel(
         }
     }
 
-    suspend fun downloadPlaylistById(
-        playlist: Playlist,
-        progress: (done: Int, total: Int) -> Unit = { _, _ -> },
-    ) {
-        val detail = api.playlist(playlist.id)
-        downloads.downloadPlaylist(detail.toPlaylist(), detail.tracks, progress)
-    }
-
     suspend fun trackCopies(track: Track): List<Track> = api.trackCopies(track.id)
 
     suspend fun deleteTrack(track: Track, into: Track? = null) {
         api.deleteTrack(track.id, into?.id)
-        tracks = tracks?.filterNot { it.id == track.id }
-        favorites = favorites?.filterNot { it.id == track.id }
-        playlistDetail = playlistDetail?.let { d ->
-            d.copy(tracks = d.tracks.filterNot { it.id == track.id })
-        }
-        searchResults = searchResults?.let { r ->
-            r.copy(tracks = r.tracks.filterNot { it.id == track.id })
-        }
+        forgetTracks(setOf(track.id))
         downloads.remove(track.id)
         if (into == null) return loadStats()
         refreshAll()
@@ -1008,7 +1160,7 @@ class AppModel(
         discoverResults = discoverResults?.let { r ->
             r.copy(results = r.results.map { if (it.id == result.id) it.copy(trackId = track.id) else it })
         }
-        loadLibrary()
+        refreshLibrary()
         return track
     }
 
@@ -1117,11 +1269,48 @@ class AppModel(
         selectionContext.filter { it.id in selectedIds }.distinctBy { it.id }
 
     suspend fun addTracksToPlaylist(playlistId: String, tracks: List<Track>): PlaylistAddResult {
-        val result = api.addPlaylistTracks(playlistId, tracks.map { it.id })
+        var result = PlaylistAddResult()
+        // The server takes this many at once.
+        for (part in tracks.map { it.id }.distinct().chunked(PLAYLIST_ADD_MAX)) {
+            val added = api.addPlaylistTracks(playlistId, part)
+            result = PlaylistAddResult(added = result.added + added.added, skipped = result.skipped + added.skipped)
+        }
+        lastPlaylistId = playlistId
+        localStore.saveMeta(KEY_LAST_PLAYLIST, playlistId)
         if (playlistDetail?.id == playlistId) loadPlaylistInternal(playlistId)
         loadPlaylistsInternal()
         return result
     }
+
+    // For taps that need no answer but a message.
+    fun attempt(block: suspend () -> Unit): Job = scope.launch {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            notify(friendlyError(e))
+        }
+    }
+
+    fun addToPlaylist(playlist: Playlist, tracks: List<Track>) = attempt {
+        notify(playlistAddMessage(addTracksToPlaylist(playlist.id, tracks), tracks.size, playlist.name))
+    }
+
+    // Does something with a playlist's songs, which its row doesn't have.
+    fun withSongsOf(playlist: Playlist, block: (List<Track>) -> Unit) = attempt {
+        val open = playlistDetail?.takeIf { it.id == playlist.id }?.tracks
+        val tracks = open ?: try {
+            api.playlist(playlist.id).tracks
+        } catch (e: Exception) {
+            downloads.offlinePlaylistDetail(playlist.id)?.tracks ?: throw e
+        }
+        if (tracks.isEmpty()) notify("“${playlist.name}” is empty") else block(tracks)
+    }
+
+    // The playlist songs were last added to: the next one often goes there too.
+    private var lastPlaylistId by mutableStateOf(localStore.loadMeta(KEY_LAST_PLAYLIST))
+    val lastPlaylist: Playlist? get() = playlists?.firstOrNull { it.id == lastPlaylistId && it.isMine }
 
     fun removeTrackFromPlaylist(playlistId: String, trackId: String) {
         scope.launch {
@@ -1140,12 +1329,8 @@ class AppModel(
 
     fun playTrack(track: Track, context: List<Track>, playContext: String? = null) {
         if (listen.active) return listen.add(listOf(track), "now")
-        resetShuffleHistory()
-        applyContext(playContext)
-        val idx = context.indexOfFirst { it.id == track.id }
-        queue = if (idx >= 0) context else listOf(track)
-        queueIndex = if (idx >= 0) idx else 0
-        startCurrent()
+        val at = context.indexOfFirst { it.id == track.id }
+        if (at >= 0) begin(context, at, playContext) else begin(listOf(track), 0, playContext)
     }
 
     fun playAll(context: List<Track>, index: Int = 0, playContext: String? = null, shuffled: Boolean = false) {
@@ -1154,32 +1339,71 @@ class AppModel(
             val list = if (shuffled) context.shuffled() else context.drop(index.coerceIn(0, context.lastIndex))
             return listen.add(list, "now")
         }
-        resetShuffleHistory()
-        applyContext(playContext)
-        queue = context
-        queueIndex = if (shuffled) Random.nextInt(context.size) else index.coerceIn(0, context.lastIndex)
+        val at = if (shuffled) Random.nextInt(context.size) else index.coerceIn(0, context.lastIndex)
+        begin(context, at, playContext, shuffled)
+    }
+
+    // Starts a list, with the shuffle and repeat last used for it.
+    private fun begin(tracks: List<Track>, at: Int, context: String?, shuffled: Boolean = false) {
+        playContext = context
+        val pref = context?.let { contextPrefs[it] }
+        val mode = when (pref?.shuffle) {
+            null -> shuffleMode
+            "off" -> ShuffleMode.OFF
+            "norepeat" -> ShuffleMode.NO_REPEAT
+            else -> ShuffleMode.RANDOM
+        }
+        if (pref != null) {
+            repeatState = when (pref.repeat) {
+                "all" -> RepeatMode.ALL
+                "one" -> RepeatMode.ONE
+                else -> RepeatMode.OFF
+            }
+        }
+        val turnOn = shuffled && mode == ShuffleMode.OFF
+        playQueue.start(tracks, at, if (turnOn) ShuffleMode.RANDOM else mode)
+        if (turnOn) saveContextPref()
         startCurrent()
-        if (shuffled && !shuffleOn) setShuffleMode(ShuffleMode.RANDOM)
     }
 
     fun playNext(tracks: List<Track>) = enqueue(tracks, next = true)
 
     fun addToQueue(tracks: List<Track>) = enqueue(tracks, next = false)
 
+    // Both put songs before the rest of the list that is playing, which can be
+    // the whole library: at its end nobody would ever hear them.
     private fun enqueue(tracks: List<Track>, next: Boolean) {
         if (tracks.isEmpty()) return
         if (listen.active) return listen.add(tracks, if (next) "next" else "end")
-        if (currentTrack == null || queue.isEmpty()) return playAll(tracks)
-        val at = if (next) (queueIndex + 1).coerceIn(0, queue.size) else queue.size
-        queue = queue.take(at) + tracks + queue.drop(at)
-        if (next) {
-            // Shuffle picks at random, so these go on top of what it plays first.
-            if (shuffle) tracks.asReversed().forEach { shuffleForward.addLast(it.id) }
-            prefetchNeighbours()
-        }
-        savePlayback()
+        if (currentTrack == null) return playAll(tracks)
         val what = if (tracks.size == 1) "“${tracks[0].title}”" else "${tracks.size} songs"
-        notify(if (next) "Playing $what next" else "Added $what to the queue")
+        changeQueue(if (next) "Playing $what next" else "Added $what to the queue") { playQueue.add(tracks, next) }
+    }
+
+    fun playFromQueue(item: QueueItem) {
+        if (playQueue.jump(item.key)) startCurrent()
+    }
+
+    fun removeFromQueue(item: QueueItem) =
+        changeQueue("Removed “${item.track.title}” from the queue") { playQueue.remove(setOf(item.key)) }
+
+    fun clearQueue() = changeQueue("Cleared the queue") { playQueue.removeUpcoming() }
+
+    fun moveInQueue(item: QueueItem, to: Int) {
+        playQueue.move(item.key, to)
+        queueChanged()
+    }
+
+    private fun changeQueue(message: String, change: () -> Unit) {
+        val undo = playQueue.undoPoint()
+        change()
+        queueChanged()
+        notify(message, "Undo") { if (undo()) queueChanged() }
+    }
+
+    private fun queueChanged() {
+        prefetchNeighbours()
+        savePlayback()
     }
 
     fun cycleShuffle() {
@@ -1193,23 +1417,9 @@ class AppModel(
     }
 
     fun setShuffleMode(mode: ShuffleMode) {
-        resetShuffleHistory()
-        shuffleOn = mode != ShuffleMode.OFF
-        shuffleNoRepeatOn = mode == ShuffleMode.NO_REPEAT
-        queue.getOrNull(queueIndex)?.let { notePlayed(it.id) }
+        playQueue.setShuffleMode(mode)
+        prefetchNeighbours()
         saveContextPref()
-    }
-
-    private fun applyContext(context: String?) {
-        playContext = context
-        val pref = context?.let { contextPrefs[it] } ?: return
-        shuffleOn = pref.shuffle != "off"
-        shuffleNoRepeatOn = pref.shuffle == "norepeat"
-        repeatState = when (pref.repeat) {
-            "all" -> RepeatMode.ALL
-            "one" -> RepeatMode.ONE
-            else -> RepeatMode.OFF
-        }
     }
 
     private fun saveContextPref() {
@@ -1233,7 +1443,6 @@ class AppModel(
     }
 
     private fun startCurrent() {
-        queue.getOrNull(queueIndex)?.let { notePlayed(it.id) }
         val track = loadCurrent(autoplay = true) ?: return
         countPlay(track)
         savePlayback(position = 0.0)
@@ -1247,7 +1456,7 @@ class AppModel(
     }
 
     private fun loadCurrent(autoplay: Boolean): Track? {
-        val track = queue.getOrNull(queueIndex) ?: return null
+        val track = playQueue.current?.track ?: return null
         stopListening()
         flushListening()
         currentTrack = track
@@ -1322,17 +1531,11 @@ class AppModel(
     }
 
     private fun prefetchNeighbours() {
-        if (queue.isEmpty()) return
-        listOf(queueIndex, queueIndex + 1, queueIndex - 1)
-            .map { (it + queue.size) % queue.size }
-            .distinct()
-            .mapNotNull { queue.getOrNull(it) }
-            .forEach {
-                loadWaveform(it)
-                loadLyrics(it)
-            }
+        playQueue.nearby().forEach {
+            loadWaveform(it)
+            loadLyrics(it)
+        }
     }
-
 
     fun togglePlayPause() {
         if (listen.active) return listen.togglePlay(playingHere = player.isPlaying.value)
@@ -1342,113 +1545,23 @@ class AppModel(
     fun next() = if (listen.active) listen.next() else advance(auto = false)
 
     private fun advance(auto: Boolean) {
-        if (queue.isEmpty()) return
-        val i = if (shuffle && queue.size > 1) {
-            forwardIndex().takeIf { it >= 0 } ?: pickShuffled(wrap = !auto || repeatMode == RepeatMode.ALL)
+        if (currentTrack == null) return
+        if (playQueue.next(wrap = !auto || repeatMode == RepeatMode.ALL)) {
+            startCurrent()
         } else {
-            queueIndex + 1
+            player.pause()
+            player.seekTo(0.0)
         }
-        when {
-            i < 0 -> {
-                player.pause()
-                player.seekTo(0.0)
-            }
-            i < queue.size -> {
-                noteShuffleMove(queue.getOrNull(queueIndex)?.id, queue[i].id)
-                queueIndex = i
-                startCurrent()
-            }
-            !auto -> {
-                queueIndex = 0
-                startCurrent()
-            }
-            repeatMode == RepeatMode.ALL -> {
-                queueIndex = 0
-                startCurrent()
-            }
-            else -> {
-                player.pause()
-                player.seekTo(0.0)
-            }
-        }
-    }
-
-    private fun resetShuffleHistory() {
-        shuffleBack.clear()
-        shuffleForward.clear()
-        shufflePlayed.clear()
-    }
-
-    private fun notePlayed(id: String) {
-        if (shuffleOn && shuffleNoRepeatOn) shufflePlayed.add(id)
-    }
-
-    private fun pickShuffled(wrap: Boolean): Int {
-        if (!shuffleNoRepeatOn) return randomOtherIndex()
-        var fresh = queue.indices.filter { it != queueIndex && queue[it].id !in shufflePlayed }
-        if (fresh.isEmpty()) {
-            if (!wrap) return -1
-            val current = queue.getOrNull(queueIndex)?.id
-            shufflePlayed.clear()
-            current?.let { shufflePlayed.add(it) }
-            fresh = queue.indices.filter { it != queueIndex && queue[it].id != current }
-            if (fresh.isEmpty()) return -1
-        }
-        return fresh[Random.nextInt(fresh.size)]
-    }
-
-    private fun noteShuffleMove(fromId: String?, toId: String) {
-        if (!shuffle || fromId == null) return
-        // Before the check below: the song playing now can be queued to play next too.
-        if (shuffleForward.lastOrNull() == toId) shuffleForward.removeLast()
-        else if (fromId != toId) shuffleForward.clear()
-        if (fromId == toId) return
-        shuffleBack.addLast(fromId)
-        if (shuffleBack.size > SHUFFLE_HISTORY_MAX) shuffleBack.removeFirst()
-    }
-
-    private fun forwardIndex(): Int {
-        while (shuffleForward.isNotEmpty()) {
-            val id = shuffleForward.last()
-            // The queue can hold a song twice: the copy after the current one first.
-            val idx = (queueIndex + 1 until queue.size).firstOrNull { queue[it].id == id }
-                ?: (0 until queueIndex).firstOrNull { queue[it].id == id }
-            if (idx != null) return idx
-            shuffleForward.removeLast()
-        }
-        return -1
-    }
-
-    private fun randomOtherIndex(): Int {
-        var candidate = queueIndex
-        while (candidate == queueIndex) candidate = Random.nextInt(queue.size)
-        return candidate
     }
 
     fun previous(restartFirst: Boolean = true) {
         if (listen.active) return listen.previous()
-        if (queue.isEmpty()) return
+        if (currentTrack == null) return
         if (restartFirst && player.currentPositionSec() > 3.0) {
             seekTo(0.0)
             return
         }
-        if (shuffle) {
-            val currentId = queue.getOrNull(queueIndex)?.id
-            while (shuffleBack.isNotEmpty()) {
-                val id = shuffleBack.removeLast()
-                val idx = queue.indexOfFirst { it.id == id }
-                if (idx >= 0 && idx != queueIndex) {
-                    if (currentId != null) shuffleForward.addLast(currentId)
-                    queueIndex = idx
-                    startCurrent()
-                    return
-                }
-            }
-            seekTo(0.0)
-            return
-        }
-        queueIndex = if (queueIndex > 0) queueIndex - 1 else queue.lastIndex
-        startCurrent()
+        if (playQueue.previous()) startCurrent() else seekTo(0.0)
     }
 
     fun seekTo(seconds: Double) {
@@ -1471,11 +1584,10 @@ class AppModel(
     private fun followSession(how: Follow) {
         val st = listen.session ?: return
         val entries = listen.entries
-        if (queue !== listen.queueTracks) queue = listen.queueTracks
         val index = entries.indexOfFirst { it.id == st.current }
+        playQueue.follow(listen.queueTracks, index.coerceAtLeast(0))
         if (index < 0) {
             sessionEntryId = null
-            queueIndex = 0
             if (currentTrack != null) {
                 stopListening()
                 flushListening()
@@ -1484,7 +1596,6 @@ class AppModel(
             }
             return
         }
-        queueIndex = index
         val entry = entries[index]
         val expected = listen.expectedPosition()
         val playing = st.playing && !listen.localPaused
@@ -1533,8 +1644,9 @@ class AppModel(
 
     private fun leftSession(message: String?) {
         sessionEntryId = null
+        playQueue.unfollow()
         player.pause()
-        message?.let(::notify)
+        message?.let { notify(it) }
     }
 
     suspend fun startListening(capacity: Int, everyoneCanControl: Boolean) {
@@ -1544,7 +1656,7 @@ class AppModel(
             everyoneCanControl = everyoneCanControl,
             current = track,
             position = if (track != null) player.currentPositionSec() else 0.0,
-            upcoming = queue.drop(queueIndex + 1).map { it.id },
+            upcoming = playQueue.handOver().map { it.id },
         )
     }
 
@@ -1553,9 +1665,11 @@ class AppModel(
     // The part of the queue that gets saved. The server keeps at most 500 songs,
     // those around the current one, and refuses a much longer list outright.
     private fun savedQueueIds(): List<String> {
-        if (queue.size <= SAVED_QUEUE_MAX) return queue.map { it.id }
-        val end = minOf(queue.size, maxOf(0, queueIndex - 50) + SAVED_QUEUE_MAX)
-        return queue.subList(maxOf(0, end - SAVED_QUEUE_MAX), end).map { it.id }
+        val list = playQueue.inListOrder()
+        if (list.size <= SAVED_QUEUE_MAX) return list.map { it.track.id }
+        val now = list.indexOfFirst { it.key == playQueue.current?.key }
+        val end = minOf(list.size, maxOf(0, now - 50) + SAVED_QUEUE_MAX)
+        return list.subList(maxOf(0, end - SAVED_QUEUE_MAX), end).map { it.track.id }
     }
 
     private var knownPlaybackUpdatedAt = ""
@@ -1652,9 +1766,14 @@ class AppModel(
         } catch (_: Exception) {
             return
         }
-        val favoriteIds = favorites?.map { it.id }?.toSet()
         replaceTracks(changed)
-        if (favoriteIds != null && changed.any { (it.id in favoriteIds) != it.isFavorite }) loadFavoritesInternal()
+        reloadFavoritesIfChanged(changed)
+    }
+
+    // Favorites are listed in the order they were added, which only the server knows.
+    private suspend fun reloadFavoritesIfChanged(changed: List<Track>) {
+        val ids = favorites?.mapTo(HashSet()) { it.id } ?: return
+        if (changed.any { (it.id in ids) != it.isFavorite }) loadFavoritesInternal()
     }
 
     fun onForeground() {
@@ -1688,8 +1807,7 @@ class AppModel(
         lastSavedPosition = state.position
         notePlaybackStamp(state.updatedAt)
         if (same) return
-        queue = state.queue
-        queueIndex = state.queueIndex
+        playQueue.restore(state.queue, state.queueIndex)
         loadCurrent(autoplay = false) ?: return
         player.seekTo(state.position)
     }
@@ -1743,6 +1861,7 @@ class AppModel(
         playlistDetail = playlistDetail?.let { it.copy(tracks = it.tracks.withUpdated() ?: emptyList()) }
         stats = stats?.let { it.copy(mostPlayed = it.mostPlayed.withUpdated() ?: emptyList()) }
         currentTrack?.let { current -> byId[current.id]?.let { currentTrack = it } }
+        playQueue.update(byId)
         downloads.refreshFrom(updated)
     }
 

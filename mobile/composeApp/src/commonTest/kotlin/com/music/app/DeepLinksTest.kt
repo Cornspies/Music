@@ -67,4 +67,21 @@ class DeepLinksTest {
         assertFalse(DeepLinks.sameServer("https://music.example.org", "https://music.example.org.evil.test"))
         assertFalse(DeepLinks.sameServer("https://music.example.org", "http://music.example.org"))
     }
+
+    @Test
+    fun idsAreOnlyLettersDigitsAndDashes() {
+        assertTrue(isPlainId("0f8c-4a_Z9"))
+        for (id in listOf("", "..", "a/b", "a%2Fb", "a?b", "a b", "ä", "x".repeat(129))) assertFalse(isPlainId(id), id)
+    }
+
+    @Test
+    fun ignoresLinksWithAStrangeId() {
+        for (id in listOf("..", "a%2F..%2Fb", "a.b", "a&b")) {
+            reset()
+            for (route in listOf("playlists", "s", "listen")) DeepLinks.handle("https://a.example/$route/$id")
+            assertNull(DeepLinks.pendingPlaylistId)
+            assertNull(DeepLinks.pendingShareToken)
+            assertNull(DeepLinks.pendingListenCode)
+        }
+    }
 }

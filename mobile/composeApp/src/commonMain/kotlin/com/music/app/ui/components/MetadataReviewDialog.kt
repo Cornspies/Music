@@ -328,7 +328,7 @@ fun MetadataReviewDialog(
                                             val updated = model.api.applyMetadataCandidate(track.id, candidate.id)
                                             model.downloads.refreshMetadata(updated)
                                             resolved = resolved + (track.id to candidate.id)
-                                            model.loadLibrary()
+                                            model.refreshLibrary()
                                             model.loadStats()
                                             goNext()
                                         } catch (e: Exception) {

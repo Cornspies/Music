@@ -362,12 +362,8 @@ func (s *Server) handleDiscoverAdd(w http.ResponseWriter, r *http.Request) {
 	defer dl.Body.Close()
 
 	t, err := s.ingestDownload(ctx, u, src.key(), body.ID, dl)
-	if errors.As(err, &status) {
-		writeErr(w, status.code, status.msg)
-		return
-	}
 	if err != nil {
-		s.internalErr(w, "discover add", err)
+		s.writeStatusErr(w, "discover add", err)
 		return
 	}
 	out, _, _, ok := s.getTrack(w, r, u.ID, t)
@@ -423,14 +419,18 @@ func (s *Server) ingestDownload(ctx context.Context, u *User, sourceKey, sourceI
 	}
 	ext := strings.ToLower(filepath.Ext(rel))
 	absPath := filepath.Join(s.dataDir, rel)
-	if quota := userQuotaBytes(); quota > 0 {
-		used, _ := s.bytesUsedBy(u.ID)
-		if used+n > quota {
+	added := false
+	defer func() {
+		if !added {
 			os.Remove(absPath)
-			return "", &statusError{http.StatusInsufficientStorage,
-				fmt.Sprintf("this track would exceed your storage limit (%s of %s used)", humanBytes(used), humanBytes(quota))}
+			os.Remove(filepath.Join(s.covDir, id+".img"))
 		}
+	}()
+	hold, err := s.holdQuota(u.ID, n)
+	if err != nil {
+		return "", err
 	}
+	defer hold.release()
 
 	if dl.Video != nil {
 		dl.Artist, dl.Title = s.videoNames(ctx, u.ID, *dl.Video)
@@ -439,10 +439,10 @@ func (s *Server) ingestDownload(ctx context.Context, u *User, sourceKey, sourceI
 
 	hash, _ := fileSHA256(absPath)
 	meta := readMetadata(absPath)
-	title := trimDefault(dl.Title, trimDefault(meta.title, strings.TrimSuffix(dl.FileName, ext)))
-	artist := trimDefault(dl.Artist, trimDefault(meta.artist, "Unknown Artist"))
-	album := trimDefault(dl.Album, trimDefault(meta.album, "Unknown Album"))
-	genre := trimDefault(dl.Genre, meta.genre)
+	title := trimDefault(trackText(dl.Title), trimDefault(meta.title, trackText(strings.TrimSuffix(dl.FileName, ext))))
+	artist := trimDefault(trackText(dl.Artist), trimDefault(meta.artist, "Unknown Artist"))
+	album := trimDefault(trackText(dl.Album), trimDefault(meta.album, "Unknown Album"))
+	genre := trimDefault(trackText(dl.Genre), meta.genre)
 	year := dl.Year
 	if year == 0 {
 		year = meta.year
@@ -489,19 +489,21 @@ func (s *Server) ingestDownload(ctx context.Context, u *User, sourceKey, sourceI
 	}
 
 	createdAt := nowRFC3339()
-	_, err = s.db.Exec(`INSERT INTO tracks
+	err = hold.settle(func() error {
+		_, err := s.db.Exec(`INSERT INTO tracks
 		(id, user_id, title, artist, album, genre, year, track_no, duration,
 		 file_name, file_path, mime_type, file_size, has_cover, created_at,
 		 alt_path, alt_mime, alt_size, updated_at, source, source_id, file_hash, cover_source, album_artist)
 		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		id, u.ID, title, artist, album, genre, year, trackNo, duration,
-		sanitizeFilename(dl.FileName), rel, mimeType, n, hasCover, createdAt,
-		"", "", 0, createdAt, sourceKey, sourceID, hash, coverSource, albumArtistFor(meta.albumArtist, artist))
+			id, u.ID, title, artist, album, genre, year, trackNo, duration,
+			sanitizeFilename(dl.FileName), rel, mimeType, n, hasCover, createdAt,
+			"", "", 0, createdAt, sourceKey, sourceID, hash, coverSource, albumArtistFor(meta.albumArtist, artist))
+		return err
+	})
 	if err != nil {
-		os.Remove(absPath)
-		os.Remove(filepath.Join(s.covDir, id+".img"))
 		return "", err
 	}
+	added = true
 	s.startCompatibleCopy(id, rel)
 	s.queueAnalysis(id)
 	if hasCover {

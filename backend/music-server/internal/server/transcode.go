@@ -54,6 +54,38 @@ func ffmpegBinary() string {
 	return ffmpegPath
 }
 
+const (
+	ffmpegLogHead = 1 << 20
+	ffmpegLogTail = 64 << 10
+)
+
+// ffmpegLog keeps the start and the end of what ffmpeg prints. A damaged file
+// can make it print a line for every packet, which would add up to more than
+// the file itself.
+type ffmpegLog struct {
+	head, tail []byte
+}
+
+func (l *ffmpegLog) Write(p []byte) (int, error) {
+	n := min(len(p), ffmpegLogHead-len(l.head))
+	l.head = append(l.head, p[:n]...)
+	l.tail = append(l.tail, p[n:]...)
+	if over := len(l.tail) - ffmpegLogTail; over > ffmpegLogTail {
+		l.tail = append(l.tail[:0], l.tail[over:]...)
+	}
+	return len(p), nil
+}
+
+func (l *ffmpegLog) String() string { return string(l.head) + string(l.tail) }
+
+func runFFmpeg(ctx context.Context, bin string, args ...string) (string, error) {
+	var out ffmpegLog
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Stdout, cmd.Stderr = &out, &out
+	err := cmd.Run()
+	return strings.TrimSpace(out.String()), err
+}
+
 func TranscodingAvailable() bool { return ffmpegBinary() != "" }
 
 func compatibleCopyBytes(ext string, duration float64) int64 {
@@ -93,7 +125,7 @@ func (s *Server) makeCompatibleCopy(parent context.Context, trackID, originalRel
 	ctx, cancel := context.WithTimeout(parent, transcodeTimeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, bin,
+	out, err := runFFmpeg(ctx, bin,
 		"-nostdin", "-loglevel", "error",
 		"-i", filepath.Join(s.dataDir, originalRel),
 		"-vn",
@@ -103,10 +135,9 @@ func (s *Server) makeCompatibleCopy(parent context.Context, trackID, originalRel
 		"-f", "mp4", "-movflags", "+faststart",
 		"-y", tmpPath,
 	)
-	if out, err := cmd.CombinedOutput(); err != nil {
+	if err != nil {
 		os.Remove(tmpPath)
-		logErr("transcode", fmt.Errorf("ffmpeg failed for %s: %v: %s",
-			originalRel, err, strings.TrimSpace(string(out))))
+		logErr("transcode", fmt.Errorf("ffmpeg failed for %s: %v: %s", originalRel, err, out))
 		return nil
 	}
 

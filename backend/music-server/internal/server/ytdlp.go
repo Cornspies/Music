@@ -230,11 +230,11 @@ func (y *ytdlpSource) run(ctx context.Context, what string, args ...string) ([]b
 	}
 	if err != nil {
 		reason := ytdlpReason(stderr.String(), err)
-		log.Printf("ERROR yt-dlp %s failed: %s; the command was: %s %s", what, reason, y.bin, strings.Join(full, " "))
+		log.Printf("ERROR yt-dlp %s failed: %q; the command was: %s %q", what, reason, y.bin, full)
 		return nil, fmt.Errorf("yt-dlp %s: %s", what, reason)
 	}
 	if warning := ytdlpLine(stderr.String(), "WARNING:"); warning != "" {
-		log.Printf("yt-dlp %s: %s", what, warning)
+		log.Printf("yt-dlp %s: %q", what, warning)
 	}
 	return stdout.Bytes(), nil
 }

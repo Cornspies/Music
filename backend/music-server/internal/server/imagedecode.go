@@ -52,10 +52,17 @@ func decodeImage(raw []byte) (image.Image, func(), error) {
 		return nil, nil, fmt.Errorf("image is too large (%dx%d)", cfg.Width, cfg.Height)
 	}
 	decodeBudget.acquire(pixels)
+	decoded := false
+	// Deferred, because a decoder can also panic on a crafted picture.
+	defer func() {
+		if !decoded {
+			decodeBudget.release(pixels)
+		}
+	}()
 	img, _, err := image.Decode(bytes.NewReader(raw))
 	if err != nil {
-		decodeBudget.release(pixels)
 		return nil, nil, err
 	}
+	decoded = true
 	return img, func() { decodeBudget.release(pixels) }, nil
 }

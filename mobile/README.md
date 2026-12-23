@@ -17,7 +17,12 @@ running natively on both platforms:
 - Library with sorting (recent / title / artist / plays)
 - Home: stats, recently added, most played
 - Full player screen (seek, shuffle, repeat off/all/one, queue auto-advance) + mini now-playing bar
-- Queue: hold a song for **Play next** or **Add to queue**; a playlist's **Add to queue** adds all its songs
+- Queue: swipe a song to the right to add it, or hold it (or tap ⋮) for **Play
+  next**, **Add to playlist** and everything else. The queue opens from the
+  player and the now-playing bar: reorder, remove, clear, or save it as a
+  playlist. Added songs play before the rest of the list and stay when you
+  start another one
+- Select several songs to queue, download or add them to a playlist in one go
 - Favorites (optimistic heart toggles), playlists (create / detail / add & remove tracks)
 - Listen together: host a session, share its invite link, and everyone who
   joins (with an account on the server) hears the same queue in sync. The
@@ -394,7 +399,8 @@ composeApp/src/                   # everything else, as a Kotlin Multiplatform l
 │   ├── App.kt                    # root composable + navigation + bottom tabs
 │   ├── Platform.kt               # expect: file picker / readBytes
 │   ├── api/                      # Ktor ApiClient, @Serializable models, TokenStore expect
-│   ├── state/AppModel.kt         # single observable state holder (auth, data, player queue)
+│   ├── state/AppModel.kt         # single observable state holder (auth, data, playback)
+│   ├── state/PlayQueue.kt        # what plays next: added songs, shuffle, moving and undoing
 │   ├── state/ListenTogether.kt   # listening sessions: follows the server's timeline, sends controls
 │   ├── player/PlayerController.kt# expect: load/play/pause/seek + isPlaying/position flows
 │   └── ui/                       # theme, components (TrackRow, CoverImage, NowPlayingBar…), screens

@@ -109,7 +109,9 @@ fn set_metadata(controls: &mut MediaControls, meta: &Metadata) {
         artist: meta.artist.as_deref(),
         album: meta.album.as_deref(),
         cover_url: meta.cover_url.as_deref(),
-        duration: meta.duration.map(Duration::from_secs_f64),
+        duration: meta
+            .duration
+            .and_then(|seconds| Duration::try_from_secs_f64(seconds).ok()),
     });
 }
 
@@ -120,7 +122,9 @@ pub fn playback(app: &AppHandle, state: Option<(bool, f64)>) {
         let playback = match state {
             None => MediaPlayback::Stopped,
             Some((playing, position)) => {
-                let progress = Some(MediaPosition(Duration::from_secs_f64(position.max(0.0))));
+                let progress = Duration::try_from_secs_f64(position.max(0.0))
+                    .ok()
+                    .map(MediaPosition);
                 if playing {
                     MediaPlayback::Playing { progress }
                 } else {

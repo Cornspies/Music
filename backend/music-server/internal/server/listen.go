@@ -23,6 +23,7 @@ const (
 	maxListenQueue      = 1000
 	listenHistoryKeep   = 20
 	listenHistoryTrim   = 30
+	maxListenPosition   = 24 * 60 * 60 // seconds, in a song of unknown length
 
 	listenPollWait       = 25 * time.Second
 	listenOnlineWindow   = 45 * time.Second
@@ -53,9 +54,10 @@ type listenEntry struct {
 }
 
 type listenSession struct {
-	id                 string
-	code               string
-	hostID             string
+	id   string
+	code string
+	// Who started the session. Never changes, so it can be read without the lock.
+	host               Uploader
 	capacity           int
 	everyoneCanControl bool
 
@@ -167,7 +169,7 @@ func (ls *listenSession) positionAt(now time.Time) float64 {
 }
 
 func (ls *listenSession) canControl(userID string) bool {
-	return userID == ls.hostID || ls.everyoneCanControl
+	return userID == ls.host.ID || ls.everyoneCanControl
 }
 
 func (ls *listenSession) guests() int { return len(ls.members) - 1 }
@@ -188,10 +190,11 @@ func (ls *listenSession) seek(pos float64, now time.Time) {
 	if ls.current < 0 {
 		return
 	}
-	if d := ls.entries[ls.current].duration; d > 0 {
-		pos = min(pos, d)
+	longest := ls.entries[ls.current].duration
+	if longest <= 0 {
+		longest = maxListenPosition
 	}
-	ls.position, ls.at = max(pos, 0), now
+	ls.position, ls.at = min(max(pos, 0), longest), now
 	ls.finished = false
 }
 
@@ -205,10 +208,16 @@ func (ls *listenSession) advance(now time.Time) bool {
 		return false
 	}
 	ls.startEntry(ls.current+1, now)
-	if ls.current < listenHistoryKeep+listenHistoryTrim {
+	return ls.trimHistory(listenHistoryKeep, listenHistoryTrim)
+}
+
+// trimHistory drops the oldest songs before the current one, down to keep,
+// once there are slack more than that.
+func (ls *listenSession) trimHistory(keep, slack int) bool {
+	if ls.current < keep+slack {
 		return false
 	}
-	drop := ls.current - listenHistoryKeep
+	drop := ls.current - keep
 	ls.entries = slices.Delete(ls.entries, 0, drop)
 	ls.current -= drop
 	return true
@@ -247,14 +256,15 @@ func (ls *listenSession) add(entries []listenEntry, mode string, now time.Time) 
 	ls.entries = slices.Insert(ls.entries, at, entries...)
 	if mode == "now" || ls.current < 0 || ls.finished {
 		ls.startEntry(at, now)
+		ls.trimHistory(maxListenQueue, 1)
 	}
 }
 
 func (ls *listenSession) snapshot(viewerID string, knownQueue int64, now time.Time) listenSnapshot {
 	st := ListenState{
 		ID:                 ls.id,
-		Host:               ls.members[ls.hostID].user,
-		IsHost:             viewerID == ls.hostID,
+		Host:               ls.host,
+		IsHost:             viewerID == ls.host.ID,
 		CanControl:         ls.canControl(viewerID),
 		EveryoneCanControl: ls.everyoneCanControl,
 		Capacity:           ls.capacity,
@@ -276,7 +286,7 @@ func (ls *listenSession) snapshot(viewerID string, knownQueue int64, now time.Ti
 			ID:        id,
 			Username:  m.user.Username,
 			HasAvatar: m.user.HasAvatar,
-			IsHost:    id == ls.hostID,
+			IsHost:    id == ls.host.ID,
 			Online:    now.Sub(m.lastSeen) < listenOnlineWindow,
 		})
 	}
@@ -345,7 +355,7 @@ func (h *listenHub) leave(userID string) {
 	ls := h.byUser[userID]
 	switch {
 	case ls == nil:
-	case ls.hostID == userID:
+	case ls.host.ID == userID:
 		h.end(ls)
 	default:
 		h.removeMember(ls, userID, listenGoneLeft)
@@ -393,7 +403,7 @@ func writeListenGone(w http.ResponseWriter, reason string) {
 }
 
 func writeListenForbidden(w http.ResponseWriter, ls *listenSession) {
-	writeErr(w, http.StatusForbidden, "only "+ls.members[ls.hostID].user.Username+" can do that in this session")
+	writeErr(w, http.StatusForbidden, "only "+ls.host.Username+" can do that in this session")
 }
 
 func (h *listenHub) sweep(now time.Time) {
@@ -405,7 +415,7 @@ func (h *listenHub) sweep(now time.Time) {
 		}
 	}
 	for _, ls := range h.sessions {
-		if now.Sub(ls.members[ls.hostID].lastSeen) > listenHostTimeout {
+		if now.Sub(ls.members[ls.host.ID].lastSeen) > listenHostTimeout {
 			log.Printf("listen together: session %s ended, the host was away for %s", ls.id, listenHostTimeout)
 			h.end(ls)
 			h.timedOut[ls.id] = now
@@ -496,7 +506,7 @@ func knownQueueVersion(r *http.Request) int64 {
 
 func (s *Server) libraryOf(userID string) (string, error) {
 	var scope string
-	err := s.db.QueryRow(`SELECT `+demoScope("?"), userID).Scan(&scope)
+	err := s.db.QueryRow(`SELECT COALESCE((SELECT `+libraryOwner("v")+` FROM users v WHERE v.id = ?), '')`, userID).Scan(&scope)
 	return scope, err
 }
 
@@ -614,7 +624,7 @@ func (s *Server) handleListenCreate(w http.ResponseWriter, r *http.Request) {
 	ls := &listenSession{
 		id:                 uuid.NewString(),
 		code:               code,
-		hostID:             u.ID,
+		host:               host,
 		capacity:           clampGuests(body.Capacity),
 		everyoneCanControl: body.EveryoneCanControl,
 		members:            map[string]*listenMember{u.ID: {user: host, lastSeen: now, online: true}},
@@ -658,13 +668,13 @@ func (s *Server) handleListenInvite(w http.ResponseWriter, r *http.Request) {
 	_, joined := ls.members[u.ID]
 	out := ListenInvite{
 		ID:       ls.id,
-		Host:     ls.members[ls.hostID].user,
+		Host:     ls.host,
 		Guests:   ls.guests(),
 		Capacity: ls.capacity,
 		Full:     ls.guests() >= ls.capacity,
 		Joined:   joined,
 	}
-	hostID := ls.hostID
+	hostID := ls.host.ID
 	current := ""
 	if ls.current >= 0 {
 		current = ls.entries[ls.current].trackID
@@ -706,7 +716,7 @@ func (s *Server) handleListenJoin(w http.ResponseWriter, r *http.Request) {
 	ls := h.byCode[code]
 	hostID := ""
 	if ls != nil {
-		hostID = ls.hostID
+		hostID = ls.host.ID
 	}
 	h.mu.Unlock()
 	if ls == nil {
@@ -809,7 +819,7 @@ func (s *Server) handleListenSettings(w http.ResponseWriter, r *http.Request) {
 		h.mu.Unlock()
 		return
 	}
-	if u.ID != ls.hostID {
+	if u.ID != ls.host.ID {
 		h.mu.Unlock()
 		writeListenForbidden(w, ls)
 		return
@@ -835,7 +845,7 @@ func (s *Server) handleListenEnd(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if u.ID != ls.hostID {
+	if u.ID != ls.host.ID {
 		writeListenForbidden(w, ls)
 		return
 	}
@@ -865,12 +875,12 @@ func (s *Server) handleListenKick(w http.ResponseWriter, r *http.Request) {
 		h.mu.Unlock()
 		return
 	}
-	if u.ID != ls.hostID {
+	if u.ID != ls.host.ID {
 		h.mu.Unlock()
 		writeListenForbidden(w, ls)
 		return
 	}
-	if target == ls.hostID {
+	if target == ls.host.ID {
 		h.mu.Unlock()
 		writeErr(w, http.StatusBadRequest, "end the session instead")
 		return
@@ -929,6 +939,7 @@ func (s *Server) handleListenControl(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		ls.startEntry(i, now)
+		queueChanged = ls.trimHistory(maxListenQueue, 1)
 	case "ended":
 		changed, queueChanged = ls.ended(body.EntryID, now)
 	default:
@@ -981,7 +992,7 @@ func (s *Server) handleListenAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	adder := ls.members[u.ID].user
-	hostID := ls.hostID
+	hostID := ls.host.ID
 	h.mu.Unlock()
 
 	entries, err := s.listenEntries(adder, hostID, body.TrackIDs)
@@ -1061,7 +1072,7 @@ func (s *Server) handleListenClear(w http.ResponseWriter, r *http.Request) {
 		h.mu.Unlock()
 		return
 	}
-	if u.ID != ls.hostID {
+	if u.ID != ls.host.ID {
 		h.mu.Unlock()
 		writeListenForbidden(w, ls)
 		return

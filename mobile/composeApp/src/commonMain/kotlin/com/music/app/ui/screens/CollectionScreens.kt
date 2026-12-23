@@ -1,6 +1,7 @@
 package com.music.app.ui.screens
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
@@ -21,13 +23,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,27 +40,31 @@ import androidx.compose.ui.unit.dp
 import com.music.app.LocalAppModel
 import com.music.app.Screen
 import com.music.app.api.Track
-import com.music.app.ui.albumArtistOf
+import com.music.app.ui.AlbumGroup
+import com.music.app.ui.ArtistGroup
+import com.music.app.ui.albumContext
+import com.music.app.ui.albumTracks
+import com.music.app.ui.albumsIn
+import com.music.app.ui.artistContext
 import com.music.app.ui.artistKey
 import com.music.app.ui.components.ArtistAvatar
 import com.music.app.ui.components.CoverImage
 import com.music.app.ui.components.EmptyState
 import com.music.app.ui.components.LoadingBox
 import com.music.app.ui.components.MixCollage
+import com.music.app.ui.components.MoreButton
+import com.music.app.ui.components.PlayButtons
 import com.music.app.ui.components.SectionHeader
+import com.music.app.ui.components.Sheet
 import com.music.app.ui.components.TrackRow
+import com.music.app.ui.components.albumSheet
+import com.music.app.ui.components.artistSheet
+import com.music.app.ui.components.mixSheet
 import com.music.app.ui.formatTotalDuration
-import com.music.app.ui.hasArtist
+import com.music.app.ui.songCount
 import com.music.app.ui.theme.Emerald
 import com.music.app.ui.theme.Zinc400
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
-
-fun albumContext(name: String, artist: String): String =
-    "album:" + buildJsonObject {
-        put("name", name)
-        put("artist", artist)
-    }.toString()
+import com.music.app.ui.tracksBy
 
 @Composable
 private fun CollectionLayout(
@@ -71,18 +73,21 @@ private fun CollectionLayout(
     subtitle: String,
     tracks: List<Track>,
     playContext: String?,
+    sheet: Sheet?,
     art: @Composable () -> Unit,
     extra: (LazyListScope.() -> Unit)? = null,
 ) {
     val model = LocalAppModel.current
     Column(Modifier.fillMaxSize()) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp),
+            Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = { model.pop() }) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
             }
+            Spacer(Modifier.weight(1f))
+            if (sheet != null) MoreButton("More options for $title") { model.sheet = sheet }
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
@@ -115,21 +120,7 @@ private fun CollectionLayout(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(Modifier.height(14.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(onClick = { model.playAll(tracks, 0, playContext = playContext) }, enabled = tracks.isNotEmpty()) {
-                            Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                            Spacer(Modifier.width(4.dp))
-                            Text("Play")
-                        }
-                        OutlinedButton(
-                            onClick = { model.playAll(tracks, playContext = playContext, shuffled = true) },
-                            enabled = tracks.isNotEmpty(),
-                        ) {
-                            Icon(Icons.Filled.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Shuffle")
-                        }
-                    }
+                    if (tracks.isNotEmpty()) PlayButtons(tracks, playContext, Modifier.widthIn(max = 400.dp))
                     Spacer(Modifier.height(8.dp))
                 }
             }
@@ -146,7 +137,7 @@ private fun CollectionLayout(
 }
 
 private fun summary(tracks: List<Track>): String =
-    "${tracks.size} ${if (tracks.size == 1) "track" else "tracks"} · ${formatTotalDuration(tracks.sumOf { it.duration })}"
+    "${songCount(tracks.size)} · ${formatTotalDuration(tracks.sumOf { it.duration })}"
 
 @Composable
 fun MixScreen(screen: Screen.Mix) {
@@ -171,22 +162,20 @@ fun MixScreen(screen: Screen.Mix) {
         subtitle = listOf(mix.subtitle, summary(tracks)).filter { it.isNotBlank() }.joinToString(" · "),
         tracks = tracks,
         playContext = "mix:${mix.id}",
+        sheet = if (tracks.isEmpty()) null else mixSheet(mix, tracks),
         art = { MixCollage(mix, byId, Modifier.size(220.dp)) },
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ArtistScreen(screen: Screen.Artist) {
     val model = LocalAppModel.current
     val all = model.tracks
     LaunchedEffect(Unit) { if (all == null) model.loadLibrary() }
-    val tracks = remember(all, screen.name) { all.orEmpty().filter { hasArtist(it.artist, screen.name) } }
-    val albums = remember(tracks) {
-        tracks
-            .filter { it.album.isNotBlank() && it.album != "Unknown Album" }
-            .groupBy { it.album to albumArtistOf(it) }
-            .map { (key, list) -> Triple(key.first, key.second, list.firstOrNull { it.hasCover } ?: list.first()) }
-    }
+    val tracks = remember(all, screen.name) { tracksBy(screen.name, all.orEmpty()) }
+    val albums = remember(tracks) { albumsIn(tracks) }
+    val artist = remember(tracks) { ArtistGroup(screen.name, tracks) }
     val home = model.home
     val picture = home?.topArtists?.firstOrNull { artistKey(it.name) == artistKey(screen.name) }?.picture
         ?: home?.suggestedArtists?.firstOrNull { artistKey(it.name) == artistKey(screen.name) }?.picture
@@ -199,8 +188,9 @@ fun ArtistScreen(screen: Screen.Artist) {
         title = screen.name,
         subtitle = summary(tracks) + if (albums.isNotEmpty()) " · ${albums.size} ${if (albums.size == 1) "album" else "albums"}" else "",
         tracks = tracks,
-        playContext = "artist:${artistKey(screen.name)}",
-        art = { ArtistAvatar(screen.name, 200.dp, picture = picture) },
+        playContext = artistContext(screen.name),
+        sheet = if (tracks.isEmpty()) null else artistSheet(artist, picture),
+        art = { ArtistAvatar(screen.name, 200.dp, picture = picture, cover = artist.cover) },
         extra = if (albums.isEmpty()) null else {
             {
                 item { SectionHeader("Albums") }
@@ -209,16 +199,25 @@ fun ArtistScreen(screen: Screen.Artist) {
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        items(albums, key = { "${it.first}\n${it.second}" }) { (album, artist, cover) ->
+                        items(albums, key = { "${it.name}\n${it.artist}" }) { album ->
                             Column(
                                 Modifier
                                     .width(120.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .clickable { model.openAlbum(album, artist) },
+                                    .combinedClickable(
+                                        onClick = { model.openAlbum(album.name, album.artist) },
+                                        // All of the album, not only this artist's songs on it.
+                                        onLongClick = {
+                                            model.sheet = albumSheet(
+                                                AlbumGroup(album.name, album.artist, albumTracks(album.name, album.artist, all)),
+                                            )
+                                        },
+                                        onLongClickLabel = "More options",
+                                    ),
                             ) {
-                                CoverImage(cover, 120.dp)
+                                CoverImage(album.cover, 120.dp)
                                 Spacer(Modifier.height(6.dp))
-                                Text(album, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(album.name, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -234,11 +233,7 @@ fun AlbumScreen(screen: Screen.Album) {
     val model = LocalAppModel.current
     val all = model.tracks
     LaunchedEffect(Unit) { if (all == null) model.loadLibrary() }
-    val tracks = remember(all, screen) {
-        all.orEmpty()
-            .filter { it.album == screen.name && albumArtistOf(it) == screen.artist }
-            .sortedWith(compareBy({ it.trackNo.takeIf { n -> n > 0 } ?: Int.MAX_VALUE }, { it.title.lowercase() }))
-    }
+    val tracks = remember(all, screen) { albumTracks(screen.name, screen.artist, all.orEmpty()) }
     if (all == null) {
         LoadingBox()
         return
@@ -254,6 +249,7 @@ fun AlbumScreen(screen: Screen.Album) {
         ).joinToString(" · "),
         tracks = tracks,
         playContext = albumContext(screen.name, screen.artist),
+        sheet = if (tracks.isEmpty()) null else albumSheet(AlbumGroup(screen.name, screen.artist, tracks)),
         art = {
             if (cover != null) {
                 CoverImage(cover, 220.dp, corner = 12.dp)

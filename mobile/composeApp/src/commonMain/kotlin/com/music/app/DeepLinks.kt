@@ -4,6 +4,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
+// Whether this can be the id of a song or playlist, a share token or an invite.
+// They become part of addresses and file names, so nothing else gets that far.
+internal fun isPlainId(id: String): Boolean =
+    id.length in 1..128 && id.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '-' || it == '_' }
+
 object DeepLinks {
 
     var pendingPlaylistId by mutableStateOf<String?>(null)
@@ -139,7 +144,7 @@ object DeepLinks {
         val segments = path.split('/').filter { it.isNotBlank() }
         val marker = segments.indexOf("listen")
         if (marker < 1 || marker != segments.lastIndex - 1) return null
-        return segments[marker + 1].takeIf { code -> code.all { it.isLetterOrDigit() || it == '-' || it == '_' } }
+        return segments[marker + 1].takeIf(::isPlainId)
     }
 
     fun listenUrl(baseUrl: String, code: String): String {
@@ -153,7 +158,7 @@ object DeepLinks {
         val segments = path.split('/').filter { it.isNotBlank() }
         val marker = segments.indexOf("s")
         if (marker < 1 || marker != segments.lastIndex - 1) return null
-        return segments[marker + 1].takeIf { token -> token.all { it.isLetterOrDigit() || it == '-' || it == '_' } }
+        return segments[marker + 1].takeIf(::isPlainId)
     }
 
     fun inviteCodeFrom(url: String?): String? {
@@ -187,7 +192,7 @@ object DeepLinks {
         if (marker < 0 || marker == segments.lastIndex) return null
 
         val id = segments[marker + 1]
-        return id.takeIf { it.isNotBlank() && it.none { c -> c == ':' } }
+        return id.takeIf(::isPlainId)
     }
 
     fun shareUrl(baseUrl: String, playlistId: String): String {

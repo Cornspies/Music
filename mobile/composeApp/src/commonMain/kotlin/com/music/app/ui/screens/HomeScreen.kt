@@ -4,10 +4,12 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.music.app.ui.components.ArtistCircle
 import com.music.app.ui.components.MixCard
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -35,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -42,6 +45,7 @@ import com.music.app.LocalAppModel
 import com.music.app.Screen
 import com.music.app.api.Stats
 import com.music.app.api.Track
+import com.music.app.ui.ArtistGroup
 import com.music.app.ui.components.AvatarButton
 import com.music.app.ui.components.CoverImage
 import com.music.app.ui.components.EmptyState
@@ -49,10 +53,16 @@ import com.music.app.ui.components.ErrorState
 import com.music.app.ui.components.LoadingBox
 import com.music.app.ui.components.RefreshableContent
 import com.music.app.ui.components.SectionHeader
+import com.music.app.ui.components.Sheet
 import com.music.app.ui.components.TrackRow
+import com.music.app.ui.components.artistSheet
+import com.music.app.ui.components.mixSheet
+import com.music.app.ui.components.rememberTabListState
 import com.music.app.ui.formatTotalDuration
+import com.music.app.ui.songCount
 import com.music.app.ui.theme.Emerald
 import com.music.app.ui.theme.Zinc400
+import com.music.app.ui.tracksBy
 
 @Composable
 fun HomeScreen() {
@@ -60,14 +70,15 @@ fun HomeScreen() {
     LaunchedEffect(Unit) {
         model.loadStats()
         model.loadHome()
-        if (model.tracks == null) model.loadLibrary()
+        model.refreshLibrary()
     }
 
     val stats = model.stats
     val home = model.home
     val allTracks = model.tracks
     val byId = remember(allTracks) { allTracks.orEmpty().associateBy { it.id } }
-    var span by remember { mutableStateOf<String?>(null) }
+    var span by rememberSaveable { mutableStateOf<String?>(null) }
+    val list = rememberTabListState()
 
     RefreshableContent(
         isRefreshing = model.tracksLoading || model.statsLoading,
@@ -78,6 +89,7 @@ fun HomeScreen() {
     ) {
     LazyColumn(
         Modifier.fillMaxWidth(),
+        list,
         contentPadding = PaddingValues(bottom = 16.dp),
     ) {
         item {
@@ -113,7 +125,7 @@ fun HomeScreen() {
 
         if (stats != null && stats.recentlyPlayed.isNotEmpty()) {
             item { SectionHeader("Recently played") }
-            item { RecentlyAddedRow(stats.recentlyPlayed.take(10)) }
+            item { SongCards(stats.recentlyPlayed.take(10)) }
         }
 
         if (home != null && home.mixes.isNotEmpty()) {
@@ -124,7 +136,14 @@ fun HomeScreen() {
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     items(home.mixes, key = { it.id }) { mix ->
-                        MixCard(mix, byId) { model.push(Screen.Mix(mix.id)) }
+                        MixCard(
+                            mix,
+                            byId,
+                            onLongClick = {
+                                val tracks = mix.trackIds.mapNotNull { byId[it] }
+                                if (tracks.isNotEmpty()) model.sheet = mixSheet(mix, tracks)
+                            },
+                        ) { model.push(Screen.Mix(mix.id)) }
                     }
                 }
             }
@@ -163,7 +182,7 @@ fun HomeScreen() {
                         )
                     }
                 }
-                item { RecentlyAddedRow(similar.first) }
+                item { SongCards(similar.first) }
             }
 
             if (home.topArtists.isNotEmpty()) {
@@ -173,8 +192,12 @@ fun HomeScreen() {
                         items(home.topArtists, key = { it.name }) { a ->
                             ArtistCircle(
                                 name = a.name,
-                                caption = if (a.listens > 0) "${a.listens} plays lately" else "${a.trackCount} songs",
+                                caption = if (a.listens > 0) "${a.listens} plays lately" else songCount(a.trackCount),
                                 picture = a.picture,
+                                onLongClick = {
+                                    val tracks = tracksBy(a.name, allTracks.orEmpty())
+                                    if (tracks.isNotEmpty()) model.sheet = artistSheet(ArtistGroup(a.name, tracks), a.picture)
+                                },
                             ) { model.openArtist(a.name) }
                         }
                     }
@@ -208,7 +231,7 @@ fun HomeScreen() {
             }
             !tracks.isNullOrEmpty() -> {
                 item { SectionHeader("Recently added") }
-                item { RecentlyAddedRow(tracks.take(10)) }
+                item { SongCards(tracks.take(10)) }
             }
         }
 
@@ -258,7 +281,7 @@ private fun StatsHeader(stats: Stats) {
                         fontWeight = FontWeight.Bold,
                         color = Emerald,
                     )
-                    Text("tracks", style = MaterialTheme.typography.bodySmall, color = Zinc400)
+                    Text("songs", style = MaterialTheme.typography.bodySmall, color = Zinc400)
                 }
                 Column(
                     Modifier.weight(1f),
@@ -291,8 +314,9 @@ private fun StatChip(value: String, label: String) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun RecentlyAddedRow(tracks: List<Track>) {
+private fun SongCards(tracks: List<Track>) {
     val model = LocalAppModel.current
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
@@ -302,7 +326,12 @@ private fun RecentlyAddedRow(tracks: List<Track>) {
             Column(
                 Modifier
                     .width(132.dp)
-                    .clickable { model.playTrack(track, tracks) },
+                    .clip(RoundedCornerShape(12.dp))
+                    .combinedClickable(
+                        onClick = { model.playTrack(track, tracks) },
+                        onLongClick = { model.sheet = Sheet.Song(track, tracks) },
+                        onLongClickLabel = "More options",
+                    ),
             ) {
                 CoverImage(
                     track,

@@ -1,15 +1,15 @@
 [package]
 name = "music-desktop"
-version = "0.6.0"
+version = "0.6.1"
 description = "Music desktop app"
 edition = "2024"
 publish = false
 
 [build-dependencies]
-tauri-build = { version = "2.8.0", features = [] }
+tauri-build = { version = "2.8.1", features = [] }
 
 [dependencies]
-tauri = { version = "2.13.0", features = ["tray-icon"] }
+tauri = { version = "2.13.1", features = ["tray-icon"] }
 tauri-plugin-opener = "2.7.3"
 tauri-plugin-deep-link = "2.6.3"
 tauri-plugin-single-instance = { version = "2.5.5", features = ["deep-link"] }
@@ -17,10 +17,10 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 symphonia = { version = "0.6.1", features = ["mp3", "aac", "isomp4", "alac", "aiff"] }
 cpal = "0.18.2"
-rubato = "5.1.0"
+rubato = "5.1.1"
 rtrb = "0.4.1"
 ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
-rustls = { version = "0.23.48", default-features = false, features = ["aws-lc-rs"] }
+rustls = { version = "0.23.49", default-features = false, features = ["aws-lc-rs"] }
 souvlaki = "0.9.3"
 crossbeam-channel = "0.5.17"
 tauri-plugin-autostart = "2"
@@ -39,5 +39,4 @@ devtools = ["tauri/devtools"]
 codegen-units = 1
 lto = true
 opt-level = 3
-panic = "abort"
 strip = true

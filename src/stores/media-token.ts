@@ -20,6 +20,13 @@ interface MediaTokenState {
 
 let refreshTimer: ReturnType<typeof setTimeout> | null = null
 let inflight: Promise<void> | null = null
+let asking = 0
+
+// The answer to a request under way is for the account of before.
+function dropRequest() {
+  asking++
+  inflight = null
+}
 
 function retrySoon() {
   scheduleRefresh(Date.now() + MIN_REFRESH_MS + REFRESH_MARGIN_MS)
@@ -39,28 +46,32 @@ export const useMediaTokenStore = create<MediaTokenState>()((set, get) => ({
 
   refresh: () => {
     if (inflight) return inflight
-    inflight = (async () => {
-      const session = useAuthStore.getState().token
-      if (!session) return
+    const session = useAuthStore.getState().token
+    if (!session) return Promise.resolve()
+    const asked = ++asking
+    const request = (async () => {
       try {
         const res = await fetch(apiUrl("/api/auth/media-token"), {
           headers: { Authorization: `Bearer ${session}` },
         })
         if (!res.ok) {
-          if (res.status !== 401) retrySoon()
+          if (res.status !== 401 && asked === asking) retrySoon()
           return
         }
         const data = (await res.json()) as MediaToken
+        // Someone signed out, or someone else in, while it was on its way.
+        if (asked !== asking) return
         const expiresAt = new Date(data.expiresAt).getTime()
         set({ token: data.token, expiresAt })
         scheduleRefresh(expiresAt)
       } catch {
-        retrySoon()
+        if (asked === asking) retrySoon()
       } finally {
-        inflight = null
+        if (asked === asking) inflight = null
       }
     })()
-    return inflight
+    inflight = request
+    return request
   },
 
   // A new token changes the address of every cover and avatar, so they would
@@ -79,6 +90,7 @@ export const useMediaTokenStore = create<MediaTokenState>()((set, get) => ({
   clear: () => {
     if (refreshTimer) clearTimeout(refreshTimer)
     refreshTimer = null
+    dropRequest()
     set({ token: null, expiresAt: 0 })
   },
 }))
@@ -119,6 +131,7 @@ if (typeof window !== "undefined") {
     // A session the server merely renewed keeps its media token.
     const session = issuedFor(s.token)
     if (!session || session !== issuedFor(useMediaTokenStore.getState().token)) {
+      if (session !== issuedFor(prev.token)) dropRequest()
       useMediaTokenStore.getState().refresh().catch(() => {})
     }
   })

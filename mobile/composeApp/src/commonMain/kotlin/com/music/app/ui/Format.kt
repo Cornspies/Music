@@ -33,6 +33,8 @@ fun formatTotalDuration(seconds: Double): String {
     }
 }
 
+fun songCount(count: Int): String = if (count == 1) "1 song" else "$count songs"
+
 fun formatBytes(bytes: Long): String = when {
     bytes < 0L -> "—"
     bytes < 1_000_000L -> "${bytes / 1_000} KB"

@@ -4,6 +4,13 @@ package com.music.app
 // points a listener would notice, newest version first. A version without an
 // entry shows nothing.
 internal val WHATS_NEW: Map<String, List<String>> = mapOf(
+    "0.9.0" to listOf(
+        "Open the queue from the player or the now-playing bar to reorder it, remove songs or save it as a playlist",
+        "Swipe a song right to add it to the queue",
+        "Hold a song or tap its three dots for Add to playlist and everything else",
+        "Select several songs to queue, download or add them to a playlist together",
+        "Songs you add to the queue play before the rest of the list, and stay when you start another one",
+    ),
     "0.8.0" to listOf(
         "Search finds your downloaded songs while you're offline",
         "Playlists have a Shuffle button",

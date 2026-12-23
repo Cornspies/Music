@@ -64,13 +64,14 @@ function ownerOf(user: User): string {
   return `${publicUrl("")} ${user.id}`
 }
 
+const STORAGE_KEY = "music-auth"
+
+const NOBODY = { token: null, user: null, avatarVersion: 0, owner: null }
+
 export const useAuthStore = create<AuthState>()(
   persist(
     (set, get) => ({
-      token: null,
-      user: null,
-      avatarVersion: 0,
-      owner: null,
+      ...NOBODY,
       login: async (username, password) => {
         const { token, user } = await authPost("/api/auth/login", username, password)
         await get().signIn(token, user)
@@ -89,16 +90,42 @@ export const useAuthStore = create<AuthState>()(
       logout: () => set({ token: null, user: null, avatarVersion: 0 }),
       signOut: async () => {
         await useOfflineStore.getState().removeAll()
-        set({ token: null, user: null, avatarVersion: 0, owner: null })
+        set(NOBODY)
       },
     }),
     {
-      name: "music-auth",
+      name: STORAGE_KEY,
       // An account that was signed in before owners were recorded keeps what is on the device.
       merge: (persisted, current) => {
         const saved = (persisted ?? {}) as Partial<AuthState>
-        return { ...current, ...saved, owner: saved.owner ?? (saved.user ? ownerOf(saved.user) : null) }
+        return { ...current, ...NOBODY, ...saved, owner: saved.owner ?? (saved.user ? ownerOf(saved.user) : null) }
       },
     }
   )
 )
+
+function savedUser(): User | null {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "null") as { state?: Partial<AuthState> } | null
+    return saved?.state?.user ?? null
+  } catch {
+    return null
+  }
+}
+
+// Signing in or out in one tab does the same in the others. Without this they
+// would go on with the old session, and write it back over the new one.
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (e) => {
+    if (e.key !== STORAGE_KEY && e.key !== null) return
+    const { user, owner } = useAuthStore.getState()
+    const now = savedUser()
+    if (user && now && now.id !== user.id) {
+      // Someone else's library, queue and downloads: easiest from the start.
+      window.location.reload()
+      return
+    }
+    void useAuthStore.persist.rehydrate()
+    if (owner !== useAuthStore.getState().owner) void useOfflineStore.getState().reload()
+  })
+}

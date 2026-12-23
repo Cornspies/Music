@@ -6,8 +6,6 @@ const COVER_MAX_AGE_MS = 24 * 60 * 60 * 1000
 const COVER_MAX_ENTRIES = 2000
 const COVER_STAMP = "X-Cached-At"
 
-const STANDALONE_PAGES = ["/privacy"]
-
 const PRECACHE = [
   "/",
   "/manifest.webmanifest",
@@ -197,10 +195,15 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(req)
         .then((response) => {
-          if (response && response.ok && !STANDALONE_PAGES.includes(url.pathname)) {
-            const copy = response.clone()
+          if (response && response.ok) {
+            // Kept for being offline is always the app itself, also when a
+            // file or a page of its own was opened.
+            const copy = url.pathname === "/" ? response.clone() : null
             event.waitUntil(
-              caches.open(CACHE).then((cache) => cache.put("/", copy))
+              caches
+                .open(CACHE)
+                .then((cache) => (copy ? cache.put("/", copy) : cache.add("/")))
+                .catch(() => {})
             )
           }
           return response

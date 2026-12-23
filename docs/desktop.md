@@ -176,10 +176,11 @@ bun run tauri signer generate -w ~/.tauri/music-update.key
   page).
 
 With both set, the Release workflow builds the public key into the apps,
-writes a `.sig` next to each AppImage and Windows installer and adds them to
+signs the AppImage and the Windows installer and adds their `.sig` files to
 the release, and `music-update` puts them into the app folder with the
-builds. Apps installed before that don't have the key, so they need one last
-update by hand.
+builds. The signing is a job of its own, so the private key never reaches the
+build, which runs code from hundreds of packages. Apps installed before that
+don't have the key, so they need one last update by hand.
 
 For a build of your own, give the build the same key and turn the signatures
 on:

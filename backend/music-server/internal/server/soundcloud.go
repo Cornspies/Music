@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -641,10 +640,9 @@ func scDownloadHLS(ctx context.Context, t *scTrack, tc *scTranscoding, dir strin
 		return joined, nil
 	}
 	remuxed := filepath.Join(dir, "audio.m4a")
-	cmd := exec.CommandContext(ctx, bin, "-nostdin", "-loglevel", "error", "-y",
-		"-i", joined, "-map", "0:a:0", "-c", "copy", "-movflags", "+faststart", remuxed)
-	if msg, err := cmd.CombinedOutput(); err != nil {
-		logErr("soundcloud remux", fmt.Errorf("%v: %s", err, strings.TrimSpace(string(msg))))
+	if msg, err := runFFmpeg(ctx, bin, "-nostdin", "-loglevel", "error", "-y",
+		"-i", joined, "-map", "0:a:0", "-c", "copy", "-movflags", "+faststart", remuxed); err != nil {
+		logErr("soundcloud remux", fmt.Errorf("%v: %s", err, msg))
 		return joined, nil
 	}
 	os.Remove(joined)

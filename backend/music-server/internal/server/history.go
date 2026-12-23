@@ -28,8 +28,6 @@ func (s *Server) recordPlay(userID, trackID string) {
 	playsTotal.Inc()
 }
 
-const listenedExpr = `pe.listened_seconds`
-
 const maxListenReport = 15 * 60
 
 func (s *Server) handleTrackListened(w http.ResponseWriter, r *http.Request) {
@@ -55,6 +53,23 @@ func (s *Server) handleTrackListened(w http.ResponseWriter, r *http.Request) {
 	writeNoContent(w)
 }
 
+type playTotals struct {
+	plays, tracks int
+	seconds       float64
+}
+
+// playTotals adds up what someone played since a time, or ever when that is
+// "". The plays are grouped first, so that each track is looked up only once.
+func (s *Server) playTotals(userID, since string) (out playTotals, err error) {
+	err = s.db.QueryRow(`
+		SELECT COALESCE(SUM(pe.plays), 0), COUNT(1), COALESCE(SUM(pe.seconds), 0)
+		FROM (SELECT track_id, COUNT(1) AS plays, SUM(listened_seconds) AS seconds
+		      FROM play_events WHERE user_id = ? AND played_at > ? GROUP BY track_id) pe
+		JOIN tracks t ON t.id = pe.track_id
+		WHERE `+visibleTo("t.user_id"), userID, since, userID).Scan(&out.plays, &out.tracks, &out.seconds)
+	return out, err
+}
+
 func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 	u := userFrom(r)
 	q := r.URL.Query()
@@ -66,18 +81,11 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 	since := strings.TrimSpace(q.Get("since"))
 	distinct := q.Get("distinct") == "1" || strings.EqualFold(q.Get("distinct"), "true")
 
-	var totals struct {
-		count   int
-		tracks  int
-		seconds float64
-	}
+	var totals playTotals
 	beforeAt, beforeKey, _ := strings.Cut(strings.TrimSpace(q.Get("before")), "|")
 	if beforeAt == "" {
-		if err := s.db.QueryRow(`
-			SELECT COUNT(1), COUNT(DISTINCT pe.track_id), COALESCE(SUM(`+listenedExpr+`), 0)
-			FROM play_events pe JOIN tracks t ON t.id = pe.track_id
-			WHERE pe.user_id = ? AND pe.played_at > ? AND `+visibleTo("t.user_id"), u.ID, since, u.ID).
-			Scan(&totals.count, &totals.tracks, &totals.seconds); err != nil {
+		var err error
+		if totals, err = s.playTotals(u.ID, since); err != nil {
 			s.internalErr(w, "history totals", err)
 			return
 		}
@@ -130,7 +138,7 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 		next = ""
 	}
 	writeJSON(w, http.StatusOK, HistoryResponse{
-		Events: events, ListenedSeconds: totals.seconds, PlayCount: totals.count, TrackCount: totals.tracks, Next: next,
+		Events: events, ListenedSeconds: totals.seconds, PlayCount: totals.plays, TrackCount: totals.tracks, Next: next,
 	})
 }
 

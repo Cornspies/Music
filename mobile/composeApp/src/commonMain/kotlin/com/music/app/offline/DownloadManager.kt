@@ -13,6 +13,7 @@ import com.music.app.api.User
 import com.music.app.api.friendlyError
 import com.music.app.api.prefersCompatible
 import com.music.app.api.toPlaylist
+import com.music.app.isPlainId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -220,6 +221,8 @@ class DownloadManager(
 
     suspend fun download(track: Track, useCompatible: Boolean? = null, refresh: Boolean = false) {
         if (index.containsKey(track.id) && !refresh) return
+        // The id becomes a file name, and it is the server's word.
+        if (!isPlainId(track.id)) return
         if (transient[track.id] == DownloadState.DOWNLOADING) return
         if (waitingForWifi) {
             transient[track.id] = DownloadState.FAILED

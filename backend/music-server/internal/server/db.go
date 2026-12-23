@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"runtime"
+	"strings"
 
 	_ "modernc.org/sqlite"
 )
@@ -25,6 +26,10 @@ func (d *database) Query(query string, args ...any) (*sql.Rows, error) {
 
 func (d *database) QueryRow(query string, args ...any) *sql.Row {
 	return d.read.QueryRow(query, args...)
+}
+
+func isUniqueViolation(err error) bool {
+	return err != nil && strings.Contains(strings.ToLower(err.Error()), "unique")
 }
 
 func (d *database) Close() error {

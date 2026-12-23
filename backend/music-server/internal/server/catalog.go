@@ -539,14 +539,11 @@ func (s *Server) handleCatalogAdd(w http.ResponseWriter, r *http.Request) {
 		user: u, src: src, preset: entries, noPlaylist: true,
 	}
 	imports.Lock()
-	select {
-	case imports.queue <- job:
-		imports.byID[job.ID] = job
-	default:
-		imports.Unlock()
-		writeErr(w, http.StatusTooManyRequests, "too many imports are waiting; try again later")
+	err := queueImportLocked(job)
+	imports.Unlock()
+	if err != nil {
+		s.writeStatusErr(w, "queue import", err)
 		return
 	}
-	imports.Unlock()
 	writeJSON(w, http.StatusAccepted, job.snapshot())
 }

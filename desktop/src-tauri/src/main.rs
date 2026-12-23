@@ -17,6 +17,15 @@ mod window;
 use tauri::{Manager, RunEvent};
 
 fn main() {
+    // Only a decoder gets over a panic, see audio::decode::spawn. Anywhere else
+    // the app would go on half dead.
+    let report = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        report(info);
+        if std::thread::current().name() != Some(audio::DECODER_THREAD) {
+            std::process::abort();
+        }
+    }));
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     #[cfg(target_os = "linux")]
     if std::env::var_os("WEBKIT_USE_SKIA_FOR_COMPOSITION").is_none() {
@@ -45,7 +54,12 @@ fn main() {
         .manage(tray::Tray::default())
         .manage(offline::Downloads::default())
         .manage(update::Pending::default())
-        .register_uri_scheme_protocol("music-cover", |_, request| offline::cover(request))
+        // Off the main thread: a page of covers is a lot of files to read.
+        .register_asynchronous_uri_scheme_protocol("music-cover", |_, request, responder| {
+            tauri::async_runtime::spawn_blocking(move || {
+                responder.respond(offline::cover(request))
+            });
+        })
         .invoke_handler(tauri::generate_handler![
             audio::audio_init,
             audio::audio_load,

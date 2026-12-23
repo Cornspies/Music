@@ -11,13 +11,15 @@ compose-material3 = "1.13.0"
 # pinning this version explicitly or migrating to Material Symbols vector
 # resources). Pinned for now; every icon in the app comes from this set.
 compose-material-icons = "1.7.3"
-ktor = "3.6.2"
+ktor = "3.6.3"
 kotlinx-serialization = "1.13.0"
 kotlinx-coroutines = "1.11.0"
 coil = "3.7.0"
-media3 = "1.11.1"
-androidx-activity = "1.13.0"
+media3 = "1.11.2"
+androidx-activity = "1.13.1"
 glance = "1.2.0"
+# Only through Media3, which asks for an older one with a known weakness.
+guava = "33.8.0-android"
 
 [libraries]
 # Compose Multiplatform. The `compose.*` accessors from the Gradle plugin are
@@ -44,6 +46,7 @@ androidx-activity-compose = { module = "androidx.activity:activity-compose", ver
 media3-exoplayer = { module = "androidx.media3:media3-exoplayer", version.ref = "media3" }
 media3-session = { module = "androidx.media3:media3-session", version.ref = "media3" }
 glance-appwidget = { module = "androidx.glance:glance-appwidget", version.ref = "glance" }
+guava = { module = "com.google.guava:guava", version.ref = "guava" }
 
 [plugins]
 kotlinMultiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }

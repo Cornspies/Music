@@ -7,6 +7,7 @@ import (
 	_ "embed"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"mime"
 	"net/http"
 	"os"
@@ -143,11 +144,15 @@ func (a *webApp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.Set("Cache-Control", "no-cache")
 	}
 
+	// Without Last-Modified: after going back to an earlier release its files are
+	// older than the browser's copies, which would then pass as current.
+	version := fmt.Sprintf("%x-%x", info.ModTime().UnixNano(), info.Size())
 	if compressible[ext] && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
 		if data, ok := a.gzipped(full, info); ok {
 			h.Set("Content-Encoding", "gzip")
 			h.Add("Vary", "Accept-Encoding")
-			http.ServeContent(w, r, "", info.ModTime(), bytes.NewReader(data))
+			h.Set("ETag", `"`+version+`-gz"`)
+			http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
 			return
 		}
 	}
@@ -157,7 +162,8 @@ func (a *webApp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer f.Close()
-	http.ServeContent(w, r, "", info.ModTime(), f)
+	h.Set("ETag", `"`+version+`"`)
+	http.ServeContent(w, r, "", time.Time{}, f)
 }
 
 func (a *webApp) resolve(clean string, page bool) (string, os.FileInfo, bool) {

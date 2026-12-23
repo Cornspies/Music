@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,10 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -44,19 +43,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusManager
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.music.app.LocalAppModel
@@ -64,15 +64,28 @@ import com.music.app.Screen
 import com.music.app.api.DiscoverPlaylist
 import com.music.app.api.DiscoverResult
 import com.music.app.api.PlaylistImport
+import com.music.app.api.Track
 import com.music.app.api.friendlyError
-import com.music.app.ui.theme.Emerald
+import com.music.app.ui.AlbumGroup
+import com.music.app.ui.ArtistGroup
+import com.music.app.ui.albumTracks
+import com.music.app.ui.components.ArtistAvatar
+import com.music.app.ui.components.CollectionRow
 import com.music.app.ui.components.CoverImage
+import com.music.app.ui.components.PlaylistArt
+import com.music.app.ui.components.SectionHeader
+import com.music.app.ui.components.Sheet
 import com.music.app.ui.components.TrackRow
+import com.music.app.ui.components.albumSheet
+import com.music.app.ui.components.artistSheet
+import com.music.app.ui.components.rememberArtistCover
+import com.music.app.ui.components.rememberTabListState
 import com.music.app.ui.formatDuration
 import com.music.app.ui.formatTotalDuration
-import com.music.app.ui.theme.EmeraldDark
-import com.music.app.ui.theme.Zinc500
+import com.music.app.ui.songCount
+import com.music.app.ui.theme.Emerald
 import com.music.app.ui.theme.Zinc800
+import com.music.app.ui.tracksBy
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
@@ -114,16 +127,12 @@ fun SearchScreen() {
         }
     }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
-    ) {
+    Column(Modifier.fillMaxSize()) {
         Spacer(Modifier.height(16.dp))
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             placeholder = {
                 val catalogue = sources.firstOrNull { it.key == source }
                 Text(
@@ -138,7 +147,7 @@ fun SearchScreen() {
             trailingIcon = {
                 if (query.isNotEmpty()) {
                     IconButton(onClick = { query = "" }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Clear")
+                        Icon(Icons.Filled.Close, contentDescription = "Clear")
                     }
                 }
             },
@@ -172,11 +181,18 @@ private fun SearchResults(
 ) {
     val model = LocalAppModel.current
     val sources = model.discoverSources.orEmpty()
+    val list = rememberTabListState()
+    // New results start at the top, unless they are more of the same.
+    var listed by rememberSaveable { mutableStateOf(query) }
+    LaunchedEffect(query) {
+        if (query != listed) list.scrollToItem(0)
+        listed = query
+    }
 
     Column(modifier) {
         if (sources.isNotEmpty()) {
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 FilterChip(selected = source == null, onClick = { onSourceChange(null) }, label = { Text("Library", maxLines = 1) })
@@ -190,6 +206,7 @@ private fun SearchResults(
                 selected = model.discoverSongsOnly,
                 onClick = { model.discoverSongsOnly = !model.discoverSongsOnly },
                 label = { Text("Topic songs only", maxLines = 1) },
+                modifier = Modifier.padding(horizontal = 16.dp),
                 leadingIcon = if (model.discoverSongsOnly) {
                     { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
                 } else {
@@ -210,25 +227,24 @@ private fun SearchResults(
                 if (model.offlineMode) "Search your downloads." else "Search your library.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 32.dp, start = 8.dp),
+                modifier = Modifier.padding(top = 32.dp, start = 24.dp),
             )
         } else if (results == null && !model.searchLoading) {} else {
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
-            ) {
+            LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = 24.dp)) {
                 val tracks = results?.tracks.orEmpty()
                 if (tracks.isNotEmpty()) {
-                    item { SectionHeader("Tracks") }
+                    item { SectionHeader("Songs") }
                     items(tracks, key = { "t-${it.id}" }) { track ->
                         TrackRow(track = track, context = tracks)
                     }
                     val total = results?.tracksTotal ?: tracks.size
                     if (total > tracks.size) {
                         item {
-                            TextButton(onClick = { model.searchAllTracks() }, enabled = !model.searchLoading) {
-                                Text("Show all $total tracks")
-                            }
+                            TextButton(
+                                onClick = { model.searchAllTracks() },
+                                enabled = !model.searchLoading,
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                            ) { Text("Show all $total songs") }
                         }
                     }
                 }
@@ -236,51 +252,53 @@ private fun SearchResults(
                 if (albums.isNotEmpty()) {
                     item { SectionHeader("Albums") }
                     items(albums, key = { "a-${it.name}-${it.artist}" }) { album ->
+                        val known = album.name.isNotBlank() && album.name != "Unknown Album"
                         ResultRow(
                             title = album.name,
-                            subtitle = "${album.artist} • ${album.trackCount} tracks • ${formatTotalDuration(album.totalDuration)}",
-                            coverTrackId = if (album.hasCover) album.coverTrackId else null,
-                            onClick = if (album.name.isNotBlank() && album.name != "Unknown Album") {
-                                { model.openAlbum(album.name, album.artist) }
-                            } else {
-                                null
+                            subtitle = "${album.artist} · ${songCount(album.trackCount)} · ${formatTotalDuration(album.totalDuration)}",
+                            onClick = if (known) ({ model.openAlbum(album.name, album.artist) }) else null,
+                            onMore = {
+                                val songs = albumTracks(album.name, album.artist, model.tracks.orEmpty())
+                                if (songs.isNotEmpty()) model.sheet = albumSheet(AlbumGroup(album.name, album.artist, songs))
                             },
-                        )
+                        ) {
+                            CoverImage(Track(id = album.coverTrackId, title = "", hasCover = album.hasCover && album.coverTrackId.isNotEmpty()), 48.dp)
+                        }
                     }
                 }
                 val artists = results?.artists.orEmpty()
                 if (artists.isNotEmpty()) {
                     item { SectionHeader("Artists") }
                     items(artists, key = { "r-${it.name}" }) { artist ->
+                        val known = artist.name.isNotBlank() && !artist.name.equals("Unknown Artist", ignoreCase = true)
                         ResultRow(
                             title = artist.name,
-                            subtitle = "${artist.trackCount} tracks • ${formatTotalDuration(artist.totalDuration)}",
-                            coverTrackId = null,
-                            onClick = if (artist.name.isNotBlank() && !artist.name.equals("Unknown Artist", ignoreCase = true)) {
-                                { model.openArtist(artist.name) }
-                            } else {
-                                null
+                            subtitle = "${songCount(artist.trackCount)} · ${formatTotalDuration(artist.totalDuration)}",
+                            onClick = if (known) ({ model.openArtist(artist.name) }) else null,
+                            onMore = {
+                                val songs = tracksBy(artist.name, model.tracks.orEmpty())
+                                if (songs.isNotEmpty()) model.sheet = artistSheet(ArtistGroup(artist.name, songs))
                             },
-                        )
+                        ) { ArtistAvatar(artist.name, 48.dp, cover = rememberArtistCover(artist.name)) }
                     }
                 }
                 val playlists = results?.playlists.orEmpty()
                 if (playlists.isNotEmpty()) {
                     item { SectionHeader("Playlists") }
                     items(playlists, key = { "p-${it.id}" }) { playlist ->
-                        ResultRow(
+                        CollectionRow(
                             title = playlist.name,
-                            subtitle = "${playlist.trackCount} tracks • ${formatTotalDuration(playlist.totalDuration)}",
-                            coverTrackId = null,
+                            subtitle = "${songCount(playlist.trackCount)} · ${formatTotalDuration(playlist.totalDuration)}",
                             onClick = { model.push(Screen.PlaylistDetail(playlist.id)) },
-                        )
+                            onMore = { model.sheet = Sheet.OfPlaylist(playlist) },
+                        ) { PlaylistArt(playlist.id, playlist.coverVersion, 48.dp) }
                     }
                 }
                 if (results != null &&
                     tracks.isEmpty() && albums.isEmpty() && artists.isEmpty() && playlists.isEmpty()
                 ) {
                     item {
-                        Column(Modifier.padding(top = 32.dp)) {
+                        Column(Modifier.padding(horizontal = 16.dp).padding(top = 32.dp)) {
                             Text(
                                 "No results",
                                 style = MaterialTheme.typography.titleMedium,
@@ -316,7 +334,7 @@ private fun DiscoverResults(source: String, query: String) {
 
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(4.dp),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
     ) {
         items(imports, key = { "import-${it.id}" }) { job ->
             ImportCard(
@@ -419,7 +437,7 @@ private fun PlaylistBanner(
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     buildString {
@@ -480,14 +498,14 @@ private fun ImportCard(job: PlaylistImport, onOpen: (String) -> Unit, onCancel: 
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     (if (job.total > 0) "${job.done} of ${job.total} · " else "") + status,
                     style = MaterialTheme.typography.bodySmall,
                     color = if (job.state == "failed") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             if (job.active) {
@@ -507,24 +525,24 @@ private fun ImportCard(job: PlaylistImport, onOpen: (String) -> Unit, onCancel: 
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             job.playlistId?.let { id ->
-                TextButton(onClick = { onOpen(id) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+                TextButton(onClick = { onOpen(id) }, contentPadding = PaddingValues(0.dp)) {
                     Text("Open playlist", color = Emerald)
                 }
                 Spacer(Modifier.width(12.dp))
             }
             if (job.failures.isNotEmpty()) {
-                TextButton(onClick = { showFailures = !showFailures }, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+                TextButton(onClick = { showFailures = !showFailures }, contentPadding = PaddingValues(0.dp)) {
                     Text(if (showFailures) "Hide what couldn't be added" else "Show what couldn't be added (${job.failures.size})")
                 }
             }
         }
         if (job.possibleDuplicates.isNotEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { showDuplicates = !showDuplicates }, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+                TextButton(onClick = { showDuplicates = !showDuplicates }, contentPadding = PaddingValues(0.dp)) {
                     Text(if (showDuplicates) "Hide the ${job.possibleDuplicates.size} possible duplicates" else "Show the ${job.possibleDuplicates.size} possible duplicates")
                 }
                 Spacer(Modifier.width(12.dp))
-                TextButton(onClick = { model.push(Screen.Duplicates) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+                TextButton(onClick = { model.push(Screen.Duplicates) }, contentPadding = PaddingValues(0.dp)) {
                     Text("Review", color = Emerald)
                 }
             }
@@ -535,13 +553,13 @@ private fun ImportCard(job: PlaylistImport, onOpen: (String) -> Unit, onCancel: 
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
         }
         if (job.existingTracks.isNotEmpty()) {
-            TextButton(onClick = { showExisting = !showExisting }, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+            TextButton(onClick = { showExisting = !showExisting }, contentPadding = PaddingValues(0.dp)) {
                 Text(if (showExisting) "Hide the ${job.existingTracks.size} already in the library" else "Show the ${job.existingTracks.size} already in the library")
             }
             if (showExisting) {
@@ -551,7 +569,7 @@ private fun ImportCard(job: PlaylistImport, onOpen: (String) -> Unit, onCancel: 
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
@@ -614,7 +632,7 @@ private fun DiscoverRow(source: String, result: DiscoverResult) {
                 result.title,
                 style = MaterialTheme.typography.bodyLarge,
                 maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 listOfNotNull(
@@ -627,7 +645,7 @@ private fun DiscoverRow(source: String, result: DiscoverResult) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                overflow = TextOverflow.Ellipsis,
             )
             if (similarId != null) {
                 Text(
@@ -636,7 +654,7 @@ private fun DiscoverRow(source: String, result: DiscoverResult) {
                     style = MaterialTheme.typography.labelSmall,
                     color = SimilarAmber,
                     maxLines = 2,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             error?.let {
@@ -670,62 +688,21 @@ private fun DiscoverRow(source: String, result: DiscoverResult) {
     }
 }
 
-@Composable
-private fun SectionHeader(title: String) {
-    Text(
-        title,
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.Bold,
-        modifier = Modifier.padding(top = 16.dp, bottom = 8.dp),
-    )
-}
-
+// An album or artist that was found. One without a name leads nowhere.
 @Composable
 private fun ResultRow(
     title: String,
     subtitle: String,
-    coverTrackId: String?,
     onClick: (() -> Unit)?,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val coverTrack = coverTrackId?.let {
-            com.music.app.api.Track(id = it, title = "", hasCover = true)
-        }
-        if (coverTrack != null) {
-            CoverImage(track = coverTrack, size = 44.dp)
-        } else {
-            Box(
-                Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Brush.linearGradient(listOf(Zinc800, EmeraldDark.copy(alpha = 0.35f)))),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Filled.MusicNote, contentDescription = null, tint = Zinc500)
-            }
-        }
-        Spacer(Modifier.padding(start = 12.dp))
-        Column {
-            Text(
-                title,
-                style = MaterialTheme.typography.bodyLarge,
-                maxLines = 1,
-            )
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
-        }
-    }
-}
+    onMore: () -> Unit,
+    art: @Composable () -> Unit,
+) = CollectionRow(
+    title = title,
+    subtitle = subtitle,
+    onClick = { onClick?.invoke() },
+    onMore = if (onClick == null) null else onMore,
+    art = art,
+)
 
 private fun licenseLabel(license: String): String = when {
     license == "no-rights-reserved" -> "Public domain"

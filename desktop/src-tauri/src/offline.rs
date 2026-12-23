@@ -243,6 +243,10 @@ fn download(
     {
         let _ = fs::write(thumb_type, content_type);
     }
+    // Signing out while the cover came in has removed the rest already.
+    if cancel.load(Ordering::Relaxed) {
+        return Err("cancelled".into());
+    }
     fs::write(path(id, "json").ok_or("invalid track")?, meta).map_err(|e| e.to_string())
 }
 

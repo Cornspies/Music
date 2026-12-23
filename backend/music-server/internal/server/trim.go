@@ -51,6 +51,17 @@ func decodedLength(ffmpegOutput string) float64 {
 	return float64(h*3600+min*60) + sec
 }
 
+// takeFFmpegSlot waits for one of the transcodeSlots; the caller gives it back.
+func takeFFmpegSlot(ctx context.Context, w http.ResponseWriter) bool {
+	select {
+	case transcodeSlots <- struct{}{}:
+		return true
+	case <-ctx.Done():
+		writeErr(w, http.StatusServiceUnavailable, "the server is busy; try again in a moment")
+		return false
+	}
+}
+
 func (s *Server) handleTrackSilence(w http.ResponseWriter, r *http.Request) {
 	u := userFrom(r)
 	t, filePath, _, ok := s.getTrack(w, r, u.ID, r.PathValue("id"))
@@ -64,13 +75,10 @@ func (s *Server) handleTrackSilence(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), trimTimeout)
 	defer cancel()
-	select {
-	case transcodeSlots <- struct{}{}:
-		defer func() { <-transcodeSlots }()
-	case <-ctx.Done():
-		writeErr(w, http.StatusServiceUnavailable, "the server is busy; try again in a moment")
+	if !takeFFmpegSlot(ctx, w) {
 		return
 	}
+	defer func() { <-transcodeSlots }()
 	info, err := detectSilence(ctx, bin, filepath.Join(s.dataDir, filePath), silenceThresholdDB, silenceMinSeconds, t.Duration)
 	if err != nil && ctx.Err() != nil {
 		writeErr(w, http.StatusGatewayTimeout, "silence detection took too long")
@@ -80,14 +88,13 @@ func (s *Server) handleTrackSilence(w http.ResponseWriter, r *http.Request) {
 }
 
 func detectSilence(ctx context.Context, bin, abs, noise, minSeconds string, duration float64) (SilenceInfo, error) {
-	cmd := exec.CommandContext(ctx, bin,
+	out, err := runFFmpeg(ctx, bin,
 		"-nostdin", "-hide_banner", "-nostats",
 		"-i", abs,
 		"-af", "silencedetect=noise="+noise+":d="+minSeconds,
 		"-f", "null", "-",
 	)
-	out, err := cmd.CombinedOutput()
-	return parseSilence(string(out), duration), err
+	return parseSilence(out, duration), err
 }
 
 func parseSilence(out string, duration float64) SilenceInfo {
@@ -137,9 +144,9 @@ func cutAudio(ctx context.Context, bin, abs string, start, end, duration float64
 		args = append(args, "-i", abs, "-map", "0:a:0", "-map", "0:v?", "-c", "copy")
 	}
 	args = append(args, "-map_metadata", "0", tmp)
-	if out, err := exec.CommandContext(ctx, bin, args...).CombinedOutput(); err != nil {
+	if out, err := runFFmpeg(ctx, bin, args...); err != nil {
 		os.Remove(tmp)
-		return fmt.Errorf("ffmpeg: %v: %s", err, strings.TrimSpace(string(out)))
+		return fmt.Errorf("ffmpeg: %v: %s", err, out)
 	}
 	if err := os.Rename(tmp, abs); err != nil {
 		os.Remove(tmp)
@@ -187,7 +194,24 @@ func (s *Server) handleTrackTrim(w http.ResponseWriter, r *http.Request) {
 	abs := filepath.Join(s.dataDir, filePath)
 	ctx, cancel := context.WithTimeout(r.Context(), trimTimeout)
 	defer cancel()
-	if err := cutAudio(ctx, bin, abs, body.Start, body.End, t.Duration); err != nil {
+	release, ok := waitForAudio(ctx, id)
+	if !ok {
+		writeErr(w, http.StatusServiceUnavailable, "the server is busy; try again in a moment")
+		return
+	}
+	defer release()
+	if now, _, _, ok := s.getTrack(w, r, u.ID, id); !ok {
+		return
+	} else if math.Abs(now.Duration-t.Duration) > 0.01 {
+		writeErr(w, http.StatusConflict, "this track was cut in the meantime; check the times again")
+		return
+	}
+	if !takeFFmpegSlot(ctx, w) {
+		return
+	}
+	err := cutAudio(ctx, bin, abs, body.Start, body.End, t.Duration)
+	<-transcodeSlots
+	if err != nil {
 		logErr("trim", err)
 		writeErr(w, http.StatusBadGateway, "ffmpeg couldn't cut this file")
 		return

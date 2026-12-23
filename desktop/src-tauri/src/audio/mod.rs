@@ -12,6 +12,8 @@ use serde::Serialize;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, State};
 
+pub use decode::THREAD as DECODER_THREAD;
+
 #[derive(Default)]
 pub struct Sink {
     js: Option<Channel<Event>>,

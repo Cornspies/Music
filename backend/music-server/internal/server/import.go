@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"runtime/debug"
@@ -73,6 +74,8 @@ const (
 	importCancelled = "cancelled"
 	importFailed    = "failed"
 
+	maxImportsPerUser = 20
+
 	importRetention = time.Hour
 	importListTime  = 90 * time.Second
 	importFetchTime = 3 * time.Minute
@@ -120,6 +123,15 @@ func (j *importJob) active() bool {
 	return j.State == importQueued || j.State == importListing || j.State == importRunning
 }
 
+func (j *importJob) expired() bool {
+	if j.active() {
+		return false
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return time.Since(j.finishedAt) > importRetention
+}
+
 var imports = struct {
 	sync.Mutex
 	byID  map[string]*importJob
@@ -149,7 +161,7 @@ func userImports(userID string) []PlaylistImport {
 	out := []PlaylistImport{}
 	for id, j := range imports.byID {
 		snap := j.snapshot()
-		if !j.active() && time.Since(j.finishedAt) > importRetention {
+		if j.expired() {
 			delete(imports.byID, id)
 			continue
 		}
@@ -205,16 +217,37 @@ func (s *Server) handleStartImport(w http.ResponseWriter, r *http.Request) {
 		},
 		user: u, src: src, listID: listID,
 	}
+	err := queueImportLocked(job)
+	imports.Unlock()
+	if err != nil {
+		s.writeStatusErr(w, "queue import", err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, job.snapshot())
+}
+
+// queueImportLocked puts a job in line. Nobody gets the whole line for
+// themselves.
+func queueImportLocked(job *importJob) error {
+	mine := 0
+	for id, j := range imports.byID {
+		switch {
+		case j.expired():
+			delete(imports.byID, id)
+		case j.user.ID == job.user.ID && j.active():
+			mine++
+		}
+	}
+	if mine >= maxImportsPerUser {
+		return &statusError{http.StatusTooManyRequests, "you have too many imports waiting; try again later"}
+	}
 	select {
 	case imports.queue <- job:
 		imports.byID[job.ID] = job
+		return nil
 	default:
-		imports.Unlock()
-		writeErr(w, http.StatusTooManyRequests, "too many imports are waiting; try again later")
-		return
+		return &statusError{http.StatusTooManyRequests, "too many imports are waiting; try again later"}
 	}
-	imports.Unlock()
-	writeJSON(w, http.StatusAccepted, job.snapshot())
 }
 
 func (s *Server) handleListImports(w http.ResponseWriter, r *http.Request) {
@@ -306,7 +339,7 @@ func (s *Server) runImport(job *importJob) {
 				job.finish(importFailed, status.msg)
 				return
 			}
-			logErr("import "+e.Title, err)
+			logErr("import", fmt.Errorf("%q: %w", e.Title, err))
 			job.update(func(p *PlaylistImport) {
 				p.Done++
 				p.Failed++

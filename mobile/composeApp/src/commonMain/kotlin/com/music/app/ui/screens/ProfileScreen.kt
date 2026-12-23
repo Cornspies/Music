@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.SwipeLeft
+import androidx.compose.material.icons.filled.SwipeRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -160,8 +161,15 @@ fun ProfileScreen() {
             )
             HorizontalDivider()
             SwitchRow(
+                icon = Icons.Filled.SwipeRight,
+                title = "Swipe right to add to the queue",
+                checked = model.swipeToQueue,
+                onCheckedChange = { model.updateSwipeToQueue(it) },
+            )
+            HorizontalDivider()
+            SwitchRow(
                 icon = Icons.Filled.SwipeLeft,
-                title = "Swipe to delete",
+                title = "Swipe left to delete",
                 checked = model.swipeToDelete,
                 onCheckedChange = { model.updateSwipeToDelete(it) },
             )

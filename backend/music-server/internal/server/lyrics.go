@@ -32,6 +32,12 @@ const (
 
 	lyricsMissTTL = 7 * 24 * time.Hour
 
+	// Longer text isn't lyrics. A synced line is repeated for each of its time
+	// stamps, so what comes out of a text needs limits of its own.
+	maxLyricsBytes       = 64 << 10
+	maxSyncedLyricsLines = 5000
+	maxSyncedLyricsBytes = 256 << 10
+
 	lrclibUserAgent = "Music-SelfHosted-MusicPlayer/1.0 (https://github.com/Cornspies/Music)"
 )
 
@@ -212,7 +218,7 @@ func embeddedLyrics(path string) string {
 	if err != nil || m == nil {
 		return ""
 	}
-	return strings.TrimSpace(strings.ReplaceAll(m.Lyrics(), "\r\n", "\n"))
+	return strings.ReplaceAll(lyricsWithinLimit(m.Lyrics()), "\r\n", "\n")
 }
 
 type lrclibRecord struct {
@@ -265,8 +271,8 @@ func lrclibLookup(ctx context.Context, t *Track) (*lyricsRow, error) {
 	row := &lyricsRow{
 		source:       lyricsSourceLRCLIB,
 		instrumental: rec.Instrumental,
-		plain:        strings.TrimSpace(rec.PlainLyrics),
-		synced:       strings.TrimSpace(rec.SyncedLyrics),
+		plain:        lyricsWithinLimit(rec.PlainLyrics),
+		synced:       lyricsWithinLimit(rec.SyncedLyrics),
 	}
 	if row.synced != "" && row.plain == "" {
 		row.plain = plainFromLines(parseLRC(row.synced))
@@ -275,6 +281,13 @@ func lrclibLookup(ctx context.Context, t *Track) (*lyricsRow, error) {
 		return nil, nil
 	}
 	return row, nil
+}
+
+func lyricsWithinLimit(text string) string {
+	if len(text) > maxLyricsBytes {
+		return ""
+	}
+	return strings.TrimSpace(text)
 }
 
 func pickLRCLIBResult(results []lrclibRecord, duration float64) *lrclibRecord {
@@ -337,13 +350,18 @@ var lrcStamp = regexp.MustCompile(`\[(\d+):(\d{1,2}(?:\.\d+)?)\]`)
 
 func parseLRC(text string) []LyricLine {
 	var out []LyricLine
-	for _, raw := range strings.Split(text, "\n") {
+	size := 0
+parse:
+	for raw := range strings.SplitSeq(text, "\n") {
 		stamps := lrcStamp.FindAllStringSubmatchIndex(raw, -1)
 		if len(stamps) == 0 {
 			continue
 		}
 		line := strings.TrimSpace(raw[stamps[len(stamps)-1][1]:])
 		for _, m := range stamps {
+			if size += len(line); len(out) == maxSyncedLyricsLines || size > maxSyncedLyricsBytes {
+				break parse
+			}
 			min, _ := strconv.Atoi(raw[m[2]:m[3]])
 			sec, _ := strconv.ParseFloat(raw[m[4]:m[5]], 64)
 			out = append(out, LyricLine{T: float64(min)*60 + sec, Line: line})
@@ -421,7 +439,7 @@ func (s *Server) handleSetLyrics(w http.ResponseWriter, r *http.Request) {
 		writeNoContent(w)
 		return
 	}
-	if len(text) > 64<<10 {
+	if len(text) > maxLyricsBytes {
 		writeErr(w, http.StatusBadRequest, "lyrics are too long")
 		return
 	}

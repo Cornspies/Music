@@ -1,6 +1,7 @@
 package server
 
 import (
+	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -86,20 +87,12 @@ var albumGroupSelect = `
                         COUNT(*),
                         COALESCE(SUM(t.duration), 0),
                         MAX(t.has_cover),
-                        COALESCE((SELECT t2.id FROM tracks t2
-                                  WHERE t2.album = t.album
-                                    AND COALESCE(NULLIF(t2.album_artist, ''), NULLIF(t2.artist, ''), 'Unknown Artist') = ` + effectiveAlbumArtist + `
-                                    AND t2.has_cover = 1 AND ` + visibleToT2 + `
-                                  ORDER BY t2.created_at LIMIT 1), ''),
+                        -- the oldest track that has a cover, behind its date
+                        COALESCE(MIN(CASE WHEN t.has_cover = 1 THEN t.created_at || '|' || t.id END), ''),
                         COUNT(DISTINCT t.artist)
                 FROM tracks t
-                WHERE ` + visibleToT + `
+                WHERE ` + visibleTo("t.user_id") + `
                 GROUP BY album_name, album_by`
-
-var (
-	visibleToT2 = visibleTo("t2.user_id")
-	visibleToT  = visibleTo("t.user_id")
-)
 
 func (s *Server) scanAlbums(w http.ResponseWriter, query string, args ...any) ([]*Album, bool) {
 	rows, err := s.db.Query(query, args...)
@@ -112,11 +105,13 @@ func (s *Server) scanAlbums(w http.ResponseWriter, query string, args ...any) ([
 	for rows.Next() {
 		var a Album
 		var hasCover int
-		if err := rows.Scan(&a.Name, &a.Artist, &a.TrackCount, &a.TotalDuration, &hasCover, &a.CoverTrackID, &a.ArtistCount); err != nil {
+		var cover string
+		if err := rows.Scan(&a.Name, &a.Artist, &a.TrackCount, &a.TotalDuration, &hasCover, &cover, &a.ArtistCount); err != nil {
 			s.internalErr(w, "scan album", err)
 			return nil, false
 		}
 		a.HasCover = hasCover == 1
+		_, a.CoverTrackID, _ = strings.Cut(cover, "|")
 		albums = append(albums, &a)
 	}
 	if err := rows.Err(); err != nil {
@@ -134,7 +129,7 @@ type Artist struct {
 
 func (s *Server) handleListAlbums(w http.ResponseWriter, r *http.Request) {
 	u := userFrom(r)
-	albums, ok := s.scanAlbums(w, `SELECT * FROM (`+albumGroupSelect+`) ORDER BY album_name COLLATE NOCASE ASC`, u.ID, u.ID)
+	albums, ok := s.scanAlbums(w, `SELECT * FROM (`+albumGroupSelect+`) ORDER BY album_name COLLATE NOCASE ASC`, u.ID)
 	if !ok {
 		return
 	}
@@ -169,20 +164,19 @@ func (s *Server) libraryArtists(userID, filter string) ([]*Artist, error) {
 		if err := rows.Scan(&credit, &duration); err != nil {
 			return nil, err
 		}
-		for _, name := range creditedArtists(credit) {
-			key := artistKey(name)
-			if filter != "" && !strings.Contains(key, filter) {
+		for _, ref := range creditedArtists(credit) {
+			if filter != "" && !strings.Contains(ref.key, filter) {
 				continue
 			}
-			t := byKey[key]
+			t := byKey[ref.key]
 			if t == nil {
 				t = &tally{spelling: map[string]int{}}
-				byKey[key] = t
-				order = append(order, key)
+				byKey[ref.key] = t
+				order = append(order, ref.key)
 			}
 			t.artist.TrackCount++
 			t.artist.TotalDuration += duration
-			t.spelling[name]++
+			t.spelling[ref.name]++
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -206,35 +200,28 @@ func (s *Server) libraryArtists(userID, filter string) ([]*Artist, error) {
 	return out, nil
 }
 
-func creditedArtists(credit string) []string {
-	names := splitArtists(dropPlaceholder(credit, "Unknown Artist"))
-	if len(names) == 0 {
-		return []string{"Unknown Artist"}
+func creditedArtists(credit string) []artistRef {
+	if refs := artistRefs(dropPlaceholder(credit, "Unknown Artist")); len(refs) > 0 {
+		return refs
 	}
-	return names
+	return artistRefs("Unknown Artist")
 }
 
-// artistCount is len(libraryArtists(userID, "")) without building the list:
-// a credit that repeats is only taken apart once.
+// artistCount is len(libraryArtists(userID, "")) without building the list.
 func (s *Server) artistCount(userID string) (int, error) {
-	rows, err := s.db.Query(`SELECT t.artist FROM tracks t WHERE `+visibleTo("t.user_id"), userID)
+	rows, err := s.db.Query(`SELECT DISTINCT t.artist FROM tracks t WHERE `+visibleTo("t.user_id"), userID)
 	if err != nil {
 		return 0, err
 	}
 	defer rows.Close()
-	credits := map[string]bool{}
 	keys := map[string]bool{}
 	for rows.Next() {
 		var credit string
 		if err := rows.Scan(&credit); err != nil {
 			return 0, err
 		}
-		if credits[credit] {
-			continue
-		}
-		credits[credit] = true
-		for _, name := range creditedArtists(credit) {
-			keys[artistKey(name)] = true
+		for _, ref := range creditedArtists(credit) {
+			keys[ref.key] = true
 		}
 	}
 	return len(keys), rows.Err()
@@ -301,40 +288,49 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	like := "%" + likeEscape(q) + "%"
 	match := `(t.title LIKE ? ESCAPE '\' OR t.artist LIKE ? ESCAPE '\' OR t.album LIKE ? ESCAPE '\' OR t.genre LIKE ? ESCAPE '\')`
-	limit := " LIMIT 50"
+	limit := 50
 	if r.URL.Query().Get("tracks") == "all" {
-		limit = ""
+		limit = math.MaxInt
 	}
 
-	rows, err := s.db.Query(trackSelect+`
-                WHERE `+match+`
-                ORDER BY COALESCE(ps.plays, 0) DESC, t.created_at DESC`+limit,
-		append(trackSelectArgs(u.ID), like, like, like, like)...)
+	// Only what decides the order is read for every match, and everything
+	// about a track just for those that are sent.
+	rows, err := s.db.Query(`SELECT t.id FROM tracks t
+                LEFT JOIN play_stats ps ON ps.track_id = t.id AND ps.user_id = ?
+                WHERE `+match+` AND `+visibleTo("t.user_id")+`
+                ORDER BY COALESCE(ps.plays, 0) DESC, t.created_at DESC`, u.ID, like, like, like, like, u.ID)
 	if err != nil {
 		s.internalErr(w, "search tracks", err)
 		return
 	}
 	defer rows.Close()
-	tracks := []*Track{}
+	var ids []string
+	tracksTotal := 0
 	for rows.Next() {
-		t, _, _, err := scanTrack(rows.Scan)
-		if err != nil {
+		var id string
+		if err := rows.Scan(&id); err != nil {
 			s.internalErr(w, "scan search track", err)
 			return
 		}
-		tracks = append(tracks, t)
+		if tracksTotal++; len(ids) < limit {
+			ids = append(ids, id)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		s.internalErr(w, "iterate search tracks", err)
+		return
+	}
+	tracks, err := s.tracksByIDs(u.ID, ids)
+	if err != nil {
+		s.internalErr(w, "load search tracks", err)
+		return
 	}
 	result["tracks"] = tracks
-	tracksTotal := len(tracks)
-	if limit != "" && len(tracks) == 50 {
-		_ = s.db.QueryRow(`SELECT COUNT(1) FROM tracks t WHERE `+match+` AND `+visibleTo("t.user_id"),
-			like, like, like, like, u.ID).Scan(&tracksTotal)
-	}
 	result["tracksTotal"] = tracksTotal
 
 	albums, ok := s.scanAlbums(w, albumGroupSelect+`
                 HAVING album_name LIKE ? ESCAPE '\' OR album_by LIKE ? ESCAPE '\' OR MAX(t.artist LIKE ? ESCAPE '\')
-                ORDER BY album_name COLLATE NOCASE ASC LIMIT 25`, u.ID, u.ID, like, like, like)
+                ORDER BY album_name COLLATE NOCASE ASC LIMIT 25`, u.ID, like, like, like)
 	if !ok {
 		return
 	}
@@ -398,17 +394,13 @@ func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var listenedSeconds float64
-	var listenCount int
-	if err := s.db.QueryRow(`
-                SELECT COUNT(1), COALESCE(SUM(`+listenedExpr+`), 0)
-                FROM play_events pe JOIN tracks t ON t.id = pe.track_id
-                WHERE pe.user_id = ? AND `+visibleTo("t.user_id"), u.ID, u.ID).Scan(&listenCount, &listenedSeconds); err != nil {
+	totals, err := s.playTotals(u.ID, "")
+	if err != nil {
 		s.internalErr(w, "stats listening", err)
 		return
 	}
-	stats["listenedSeconds"] = listenedSeconds
-	stats["playCount"] = listenCount
+	stats["listenedSeconds"] = totals.seconds
+	stats["playCount"] = totals.plays
 
 	stats["trackCount"] = trackCount
 	stats["totalDuration"] = totalDuration

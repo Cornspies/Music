@@ -4,6 +4,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -23,7 +24,8 @@ const (
 )
 
 type attemptRecord struct {
-	count         int
+	count         int // wrong attempts
+	running       int // attempts still being checked
 	registrations int
 	first         time.Time
 }
@@ -38,21 +40,7 @@ var (
 	accountLimiter = &limiter{entries: map[string]*attemptRecord{}}
 )
 
-func (l *limiter) blocked(key string, over func(*attemptRecord) bool) (bool, time.Duration) {
-	now := time.Now()
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	rec, ok := l.entries[key]
-	if !ok || now.Sub(rec.first) > authAttemptWindow || !over(rec) {
-		return false, 0
-	}
-	return true, authAttemptWindow - now.Sub(rec.first)
-}
-
-func (l *limiter) touch(key string, fn func(*attemptRecord)) {
-	now := time.Now()
-	l.mu.Lock()
-	defer l.mu.Unlock()
+func (l *limiter) recordLocked(key string, now time.Time) *attemptRecord {
 	rec, ok := l.entries[key]
 	if !ok || now.Sub(rec.first) > authAttemptWindow {
 		if len(l.entries) >= authLimiterMaxKeys {
@@ -61,13 +49,44 @@ func (l *limiter) touch(key string, fn func(*attemptRecord)) {
 		rec = &attemptRecord{first: now}
 		l.entries[key] = rec
 	}
-	fn(rec)
+	return rec
 }
 
-func (l *limiter) clear(key string) {
+func (l *limiter) tidyLocked(key string, rec *attemptRecord) {
+	if rec.count == 0 && rec.running == 0 && rec.registrations == 0 && l.entries[key] == rec {
+		delete(l.entries, key)
+	}
+}
+
+// enter starts an attempt and counts it until leave is called. Checking a
+// password takes a while, so attempts sent at the same time would otherwise all
+// be let in before the first wrong one is noted.
+func (l *limiter) enter(key string, limit int) (leave func(), ok bool, retry time.Duration) {
+	now := time.Now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	delete(l.entries, key)
+	rec := l.recordLocked(key, now)
+	switch {
+	case rec.count >= limit:
+		return func() {}, false, authAttemptWindow - now.Sub(rec.first)
+	case rec.count+rec.running >= limit:
+		return func() {}, false, time.Second
+	}
+	rec.running++
+	return func() {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		rec.running--
+		l.tidyLocked(key, rec)
+	}, true, 0
+}
+
+func (l *limiter) touch(key string, fn func(*attemptRecord)) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	rec := l.recordLocked(key, time.Now())
+	fn(rec)
+	l.tidyLocked(key, rec)
 }
 
 func (l *limiter) evictLocked(now time.Time) {
@@ -91,39 +110,51 @@ func (l *limiter) evictLocked(now time.Time) {
 	}
 }
 
-func rateLimitAuth(r *http.Request) (blocked bool, retryAfter time.Duration) {
-	return authLimiter.blocked(limiterKey(r), func(rec *attemptRecord) bool {
-		return rec.count >= authMaxAttempts || rec.registrations >= registrationMaxPerWindow
-	})
+// beginAuth starts an attempt at a password or a code from this address, or
+// answers that there were too many. The attempt lasts until end is called.
+func beginAuth(w http.ResponseWriter, r *http.Request, refusal string) (end func(), ok bool) {
+	end, ok, retry := authLimiter.enter(limiterKey(r), authMaxAttempts)
+	if !ok {
+		writeTooMany(w, retry, refusal)
+	}
+	return end, ok
+}
+
+func writeTooMany(w http.ResponseWriter, retry time.Duration, msg string) {
+	w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
+	writeErr(w, http.StatusTooManyRequests, msg)
 }
 
 func noteAuthFailure(r *http.Request) {
 	authLimiter.touch(limiterKey(r), func(rec *attemptRecord) { rec.count++ })
 }
 
-func noteRegistration(r *http.Request) {
-	authLimiter.touch(limiterKey(r), func(rec *attemptRecord) { rec.registrations++ })
-}
-
 // clearAuthFailures forgets the wrong attempts from this address after a
 // success. Its sign-ups keep counting: a sign-in between them would otherwise
 // lift their limit.
 func clearAuthFailures(r *http.Request) {
-	key := limiterKey(r)
-	l := authLimiter
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if rec, ok := l.entries[key]; ok {
-		if rec.registrations == 0 {
-			delete(l.entries, key)
-		} else {
-			rec.count = 0
-		}
-	}
+	authLimiter.touch(limiterKey(r), func(rec *attemptRecord) { rec.count = 0 })
 }
 
-func accountLocked(key string) (bool, time.Duration) {
-	return accountLimiter.blocked(key, func(rec *attemptRecord) bool { return rec.count >= accountMaxFailures })
+// takeRegistration counts a sign-up from this address before the account is
+// made, and says no when there were too many. A sign-up that then fails is
+// handed back.
+func takeRegistration(r *http.Request) (giveBack func(), ok bool, retry time.Duration) {
+	key := limiterKey(r)
+	authLimiter.touch(key, func(rec *attemptRecord) {
+		if ok = rec.registrations < registrationMaxPerWindow; ok {
+			rec.registrations++
+		} else {
+			retry = authAttemptWindow - time.Since(rec.first)
+		}
+	})
+	return func() {
+		authLimiter.touch(key, func(rec *attemptRecord) { rec.registrations = max(rec.registrations-1, 0) })
+	}, ok, retry
+}
+
+func beginAccountAuth(key string) (end func(), ok bool, retry time.Duration) {
+	return accountLimiter.enter(key, accountMaxFailures)
 }
 
 func noteAccountFailure(key string) {
@@ -131,7 +162,7 @@ func noteAccountFailure(key string) {
 }
 
 func clearAccountFailures(key string) {
-	accountLimiter.clear(key)
+	accountLimiter.touch(key, func(rec *attemptRecord) { rec.count = 0 })
 }
 
 type clientMemory struct {

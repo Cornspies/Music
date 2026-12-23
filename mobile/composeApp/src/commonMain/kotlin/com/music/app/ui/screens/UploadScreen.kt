@@ -122,7 +122,7 @@ fun UploadScreen() {
                                 entries = entries.toMutableList().also {
                                     it[index] = entry.copy(status = UploadStatus.REPLACED, duplicate = null)
                                 }
-                                model.loadLibrary()
+                                model.refreshLibrary()
                             } catch (e: Exception) {
                                 entries = entries.toMutableList().also {
                                     it[index] = entry.copy(status = UploadStatus.FAILED, error = friendlyError(e), duplicate = null)
@@ -138,7 +138,7 @@ fun UploadScreen() {
                                 val track = model.api.confirmPendingUpload(pending)
                                 entries = entries.toMutableList().also { it[index] = entry.copy(status = UploadStatus.DONE, duplicate = null) }
                                 uploadedTracks = uploadedTracks + track
-                                model.loadLibrary()
+                                model.refreshLibrary()
                             } catch (e: Exception) {
                                 entries = entries.toMutableList().also {
                                     it[index] = entry.copy(status = UploadStatus.FAILED, error = friendlyError(e), duplicate = null)
@@ -193,7 +193,7 @@ fun UploadScreen() {
                                 }
                                 uploading = false
                                 uploadedTracks = succeeded
-                                model.loadLibrary()
+                                model.refreshLibrary()
                                 model.loadStats()
                             }
                         },

@@ -2,17 +2,23 @@ package server
 
 import "net/http"
 
-func demoScope(ownerCol string) string {
-	return `COALESCE((SELECT id FROM users WHERE id = ` + ownerCol + ` AND role = '` + roleDemo + `'), '')`
+// libraryOwner tells which library an account (a row of users) belongs to: a
+// demo account has its own, everyone else shares one.
+func libraryOwner(users string) string {
+	return `CASE WHEN ` + users + `.role = '` + roleDemo + `' THEN ` + users + `.id ELSE '' END`
 }
 
+// sameLibrary and visibleTo list the accounts that qualify once per query,
+// rather than looking up the owner of every row. The + stops SQLite from
+// walking an index owner by owner instead, which would lose the row order.
 func sameLibrary() string {
-	return demoScope("t.user_id") + ` = ` + demoScope("?")
+	return `+t.user_id IN (SELECT o.id FROM users o LEFT JOIN users v ON v.id = ?
+		WHERE ` + libraryOwner("o") + ` = ` + libraryOwner("v") + `)`
 }
 
 func visibleTo(ownerCol string) string {
-	return `EXISTS (SELECT 1 FROM users v WHERE v.id = ? AND (v.role = '` + roleAdmin + `' OR ` +
-		demoScope(ownerCol) + ` = CASE WHEN v.role = '` + roleDemo + `' THEN v.id ELSE '' END))`
+	return `+` + ownerCol + ` IN (SELECT o.id FROM users o JOIN users v ON v.id = ?
+		WHERE v.role = '` + roleAdmin + `' OR ` + libraryOwner("o") + ` = ` + libraryOwner("v") + `)`
 }
 
 func (s *Server) canSeeTrack(w http.ResponseWriter, viewerID, trackID string) bool {

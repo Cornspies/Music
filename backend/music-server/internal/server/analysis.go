@@ -1,7 +1,6 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -12,8 +11,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"music-server/internal/config"
@@ -22,7 +23,7 @@ import (
 const (
 	waveformBuckets    = 200
 	waveformSampleRate = 4000
-	maxWaveformBytes   = 96 << 20
+	waveformBlock      = 16 // samples
 	analysisTimeout    = 5 * time.Minute
 	analysisQueueDepth = 4096
 )
@@ -92,9 +93,16 @@ func (s *Server) backfillEdgeChecks() {
 func (s *Server) analysisWorker() {
 	for id := range analysisQueue {
 		func() {
+			defer logPanic("analysis of track " + id)
+			ctx, cancel := context.WithTimeout(context.Background(), analysisTimeout)
+			release, ok := waitForAudio(ctx, id)
+			cancel()
+			if !ok {
+				return
+			}
+			defer release()
 			transcodeSlots <- struct{}{}
 			defer func() { <-transcodeSlots }()
-			defer logPanic("analysis of track " + id)
 			setAnalysing(id)
 			defer setAnalysing("")
 			s.analyzeTrack(id)
@@ -121,6 +129,25 @@ func (s *Server) backfillAnalysis() {
 	}
 	log.Printf("analysis: %d track(s) to analyse in the background", len(ids))
 	feedAnalysis(ids)
+}
+
+// audioInUse holds the tracks whose file is being analysed, cut or replaced.
+// Two of these at once would cut at the wrong times, or put an old file in the
+// place of a new one.
+var audioInUse sync.Map
+
+// waitForAudio reserves a track's file once nothing else is working on it.
+func waitForAudio(ctx context.Context, trackID string) (release func(), ok bool) {
+	for {
+		if _, busy := audioInUse.LoadOrStore(trackID, true); !busy {
+			return func() { audioInUse.Delete(trackID) }, true
+		}
+		select {
+		case <-time.After(100 * time.Millisecond):
+		case <-ctx.Done():
+			return nil, false
+		}
+	}
 }
 
 func (s *Server) analyzeTrack(trackID string) {
@@ -235,7 +262,7 @@ func scanAudio(ctx context.Context, bin, abs string, silence *silenceParams, dur
 		return audioScan{silenceErr: err, loudnessErr: err, peaksErr: err}
 	}
 	cmd := exec.CommandContext(ctx, bin, args...)
-	var stderr bytes.Buffer
+	var stderr ffmpegLog
 	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -244,8 +271,8 @@ func scanAudio(ctx context.Context, bin, abs string, silence *silenceParams, dur
 	if err := cmd.Start(); err != nil {
 		return failed(err)
 	}
-	raw, readErr := io.ReadAll(io.LimitReader(stdout, maxWaveformBytes))
-	_, _ = io.Copy(io.Discard, stdout)
+	var wave waveform
+	_, readErr := io.Copy(&wave, stdout)
 	waitErr := cmd.Wait()
 	out := stderr.String()
 
@@ -261,10 +288,10 @@ func scanAudio(ctx context.Context, bin, abs string, silence *silenceParams, dur
 	switch {
 	case readErr != nil:
 		scan.peaksErr = readErr
-	case waitErr != nil && len(raw) == 0:
+	case waitErr != nil && wave.samples == 0:
 		scan.peaksErr = fmt.Errorf("ffmpeg: %v: %s", waitErr, lastLine(out))
 	default:
-		scan.peaks, scan.peaksErr = waveformPeaks(raw)
+		scan.peaks, scan.peaksErr = wave.peaks()
 	}
 	return scan
 }
@@ -284,31 +311,48 @@ func parseLoudness(ffmpegOutput string) (float64, error) {
 	return v, nil
 }
 
-func waveformPeaks(raw []byte) ([]int, error) {
-	samples := len(raw) / 2
-	if samples < waveformBuckets {
+// waveform takes 16-bit samples as they come in and only keeps the loudest of
+// each block, so an hour-long mix doesn't have to fit in memory.
+type waveform struct {
+	blocks  []uint16
+	samples int
+	loudest uint16
+	low     byte
+	half    bool // low holds the first byte of a sample
+}
+
+func (w *waveform) Write(p []byte) (int, error) {
+	n := len(p)
+	if w.half && len(p) > 0 {
+		w.add(w.low, p[0])
+		w.half, p = false, p[1:]
+	}
+	for ; len(p) >= 2; p = p[2:] {
+		w.add(p[0], p[1])
+	}
+	if len(p) == 1 {
+		w.half, w.low = true, p[0]
+	}
+	return n, nil
+}
+
+func (w *waveform) add(low, high byte) {
+	v := int32(int16(uint16(low) | uint16(high)<<8))
+	w.loudest = max(w.loudest, uint16(max(v, -v)))
+	if w.samples++; w.samples%waveformBlock == 0 {
+		w.blocks = append(w.blocks, w.loudest)
+		w.loudest = 0
+	}
+}
+
+func (w *waveform) peaks() ([]int, error) {
+	if len(w.blocks) < waveformBuckets {
 		return nil, fmt.Errorf("too short to draw")
 	}
-
 	peaks := make([]float64, waveformBuckets)
-	per := samples / waveformBuckets
-	for b := 0; b < waveformBuckets; b++ {
-		start := b * per
-		end := start + per
-		if b == waveformBuckets-1 {
-			end = samples
-		}
-		var maxAbs float64
-		for i := start; i < end; i++ {
-			v := float64(int16(uint16(raw[2*i]) | uint16(raw[2*i+1])<<8))
-			if v < 0 {
-				v = -v
-			}
-			if v > maxAbs {
-				maxAbs = v
-			}
-		}
-		peaks[b] = maxAbs / 32768
+	for b := range peaks {
+		start, end := b*len(w.blocks)/waveformBuckets, (b+1)*len(w.blocks)/waveformBuckets
+		peaks[b] = float64(slices.Max(w.blocks[start:end])) / 32768
 	}
 	var top float64
 	for _, p := range peaks {

@@ -1,12 +1,16 @@
 package com.music.app.ui.components
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -22,6 +26,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -34,36 +40,41 @@ fun NowPlayingBar() {
     val model = LocalAppModel.current
     val track = model.currentTrack ?: return
     val isPlaying by model.player.isPlaying.collectAsState()
-    val position by model.player.positionSec.collectAsStateWithLifecycle()
-    val progress = if (track.duration > 0.0) {
-        (position / track.duration).toFloat().coerceIn(0f, 1f)
-    } else {
-        0f
-    }
+    // Read only where the line is drawn, so a tick of it redraws nothing else.
+    val position = model.player.positionSec.collectAsStateWithLifecycle()
 
     Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 3.dp) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .clickable { model.push(Screen.NowPlaying) },
+                .pointerInput(Unit) {
+                    var pulled = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { pulled = 0f },
+                        onDragEnd = { if (pulled < -24.dp.toPx()) model.openPlayer() },
+                        onVerticalDrag = { change, dy ->
+                            change.consume()
+                            pulled += dy
+                        },
+                    )
+                }
+                .clickable(onClickLabel = "Open the player") { model.openPlayer() },
         ) {
             LinearProgressIndicator(
-                progress = { progress },
+                progress = {
+                    if (track.duration > 0.0) (position.value / track.duration).toFloat().coerceIn(0f, 1f) else 0f
+                },
                 modifier = Modifier.fillMaxWidth(),
                 trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                gapSize = 0.dp,
+                drawStopIndicator = {},
             )
             Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CoverImage(track, 44.dp, Modifier.padding(start = 8.dp))
-                Column(
-                    Modifier
-                        .weight(1f)
-                        .padding(horizontal = 12.dp),
-                ) {
+                CoverImage(track, 44.dp)
+                Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                     Text(
                         track.title,
                         style = MaterialTheme.typography.bodyMedium,
@@ -89,17 +100,22 @@ fun NowPlayingBar() {
                         )
                     }
                 }
-                AddToPlaylistButton(track)
-                IconButton(onClick = { model.togglePlayPause() }) {
-                    Icon(
-                        if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = if (isPlaying) "Pause" else "Play",
-                    )
+                BarButton(Icons.AutoMirrored.Filled.PlaylistAdd, "Add to playlist") {
+                    model.sheet = Sheet.AddToPlaylist(listOf(track))
                 }
-                IconButton(onClick = { model.next() }) {
-                    Icon(Icons.Filled.SkipNext, contentDescription = "Next track")
-                }
+                BarButton(Icons.AutoMirrored.Filled.QueueMusic, "Open the queue") { model.push(Screen.Queue) }
+                BarButton(
+                    if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    if (isPlaying) "Pause" else "Play",
+                ) { model.togglePlayPause() }
+                BarButton(Icons.Filled.SkipNext, "Next track") { model.next() }
             }
         }
     }
+}
+
+// Four of them fit next to a title, on narrow phones too.
+@Composable
+private fun BarButton(icon: ImageVector, description: String, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.width(42.dp)) { Icon(icon, contentDescription = description) }
 }

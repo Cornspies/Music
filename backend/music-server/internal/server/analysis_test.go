@@ -39,7 +39,9 @@ func separatePeaks(t *testing.T, bin, path string) ([]int, error) {
 	if err != nil {
 		t.Fatalf("waveform: %v", err)
 	}
-	return waveformPeaks(raw)
+	var wave waveform
+	_, _ = wave.Write(raw)
+	return wave.peaks()
 }
 
 func TestScanAudioMatchesSeparatePasses(t *testing.T) {

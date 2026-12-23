@@ -55,15 +55,28 @@ func readTags(path string) (fileMetadata, tag.Metadata) {
 	if err != nil || m == nil {
 		return meta, nil
 	}
-	meta.title = strings.TrimSpace(m.Title())
-	meta.artist = strings.TrimSpace(m.Artist())
-	meta.album = strings.TrimSpace(m.Album())
-	meta.albumArtist = strings.TrimSpace(m.AlbumArtist())
-	meta.genre = strings.TrimSpace(m.Genre())
+	meta.title = trackText(m.Title())
+	meta.artist = trackText(m.Artist())
+	meta.album = trackText(m.Album())
+	meta.albumArtist = trackText(m.AlbumArtist())
+	meta.genre = trackText(m.Genre())
 	meta.year = m.Year()
 	track, _ := m.Track()
 	meta.trackNo = track
 	return meta, m
+}
+
+// maxTrackText is the longest title, artist, album or genre that is kept. The
+// whole library is sent to every member, so one track must not be able to
+// carry megabytes of text.
+const maxTrackText = 1000
+
+func trackText(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) <= maxTrackText {
+		return s
+	}
+	return strings.TrimSpace(strings.ToValidUTF8(s[:maxTrackText], ""))
 }
 
 func mp3DurationSeconds(path string) float64 {

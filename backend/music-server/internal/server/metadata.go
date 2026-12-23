@@ -193,7 +193,7 @@ func (s *Server) knownTitle(title, filePath, fileName string) string {
 	if title == "" {
 		return ""
 	}
-	if tags := readMetadata(filepath.Join(s.dataDir, filePath)); strings.TrimSpace(tags.title) != "" {
+	if readTextTags(filepath.Join(s.dataDir, filePath)).title != "" {
 		return title
 	}
 	return ""

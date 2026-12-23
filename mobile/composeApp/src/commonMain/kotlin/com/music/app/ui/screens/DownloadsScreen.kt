@@ -1,27 +1,24 @@
 package com.music.app.ui.screens
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DownloadForOffline
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,10 +29,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.music.app.LocalAppModel
+import com.music.app.ui.components.ConfirmDialog
 import com.music.app.ui.components.EmptyState
+import com.music.app.ui.components.PlayButtons
 import com.music.app.ui.components.TrackRow
 import com.music.app.ui.formatBytes
 import com.music.app.ui.formatTotalDuration
+import com.music.app.ui.songCount
 import com.music.app.ui.theme.Emerald
 
 @Composable
@@ -67,7 +67,7 @@ fun DownloadsScreen() {
                     if (tracks.isEmpty()) {
                         "Available offline"
                     } else {
-                        "${tracks.size} tracks · ${formatTotalDuration(total)} · ${formatBytes(downloads.bytesUsed)}"
+                        "${songCount(tracks.size)} · ${formatTotalDuration(total)} · ${formatBytes(downloads.bytesUsed)}"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -116,24 +116,13 @@ fun DownloadsScreen() {
                 title = "No downloads yet",
             )
         } else {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Button(onClick = { model.playAll(tracks, 0) }) {
-                    Text("Play all")
-                }
-                Spacer(Modifier.padding(start = 8.dp))
-                TextButton(onClick = { confirmClear = true }) {
-                    Text("Remove all")
+            PlayButtons(tracks, null, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                OutlinedIconButton(onClick = { confirmClear = true }) {
+                    Icon(Icons.Filled.Delete, contentDescription = "Remove all downloads")
                 }
             }
-            Spacer(Modifier.height(4.dp))
             LazyColumn(
                 Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
                 contentPadding = PaddingValues(bottom = 24.dp),
             ) {
                 items(tracks, key = { it.id }) { track ->
@@ -144,18 +133,12 @@ fun DownloadsScreen() {
     }
 
     if (confirmClear) {
-        AlertDialog(
-            onDismissRequest = { confirmClear = false },
-            title = { Text("Remove all downloads?") },
-            confirmButton = {
-                TextButton(onClick = {
-                    downloads.removeAll()
-                    confirmClear = false
-                }) { Text("Remove all") }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmClear = false }) { Text("Cancel") }
-            },
+        ConfirmDialog(
+            title = "Remove all downloads?",
+            text = null,
+            confirm = "Remove all",
+            onDismiss = { confirmClear = false },
+            onConfirm = downloads::removeAll,
         )
     }
 }

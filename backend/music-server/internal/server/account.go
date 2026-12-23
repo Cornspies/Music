@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"os"
-	"strconv"
 	"strings"
 
 	"golang.org/x/crypto/bcrypt"
@@ -24,11 +23,12 @@ func (s *Server) ensureDeletedUser(tx *sql.Tx) error {
 }
 
 func (s *Server) checkPassword(w http.ResponseWriter, r *http.Request, userID, password string) bool {
-	if locked, retry := accountLocked(accountKey(userID)); locked {
-		w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
-		writeErr(w, http.StatusTooManyRequests, "too many wrong passwords, try again later")
+	end, ok, retry := beginAccountAuth(accountKey(userID))
+	if !ok {
+		writeTooMany(w, retry, "too many wrong passwords, try again later")
 		return false
 	}
+	defer end()
 	var hash string
 	err := s.db.QueryRow(`SELECT password_hash FROM users WHERE id = ?`, userID).Scan(&hash)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -49,10 +49,11 @@ func (s *Server) checkPassword(w http.ResponseWriter, r *http.Request, userID, p
 }
 
 func (s *Server) handleRenameAccount(w http.ResponseWriter, r *http.Request) {
-	if blocked, _ := rateLimitAuth(r); blocked {
-		writeErr(w, http.StatusTooManyRequests, "too many attempts, try again later")
+	end, ok := beginAuth(w, r, "too many attempts, try again later")
+	if !ok {
 		return
 	}
+	defer end()
 	u := userFrom(r)
 	var req struct {
 		Username string `json:"username"`
@@ -81,7 +82,7 @@ func (s *Server) handleRenameAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := s.db.Exec(`UPDATE users SET username = ? WHERE id = ?`, name, u.ID); err != nil {
-		if strings.Contains(strings.ToLower(err.Error()), "unique") {
+		if isUniqueViolation(err) {
 			writeErr(w, http.StatusConflict, "username already taken")
 			return
 		}
@@ -106,10 +107,11 @@ func (s *Server) handleRenameAccount(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDeleteAccount(w http.ResponseWriter, r *http.Request) {
-	if blocked, _ := rateLimitAuth(r); blocked {
-		writeErr(w, http.StatusTooManyRequests, "too many attempts, try again later")
+	end, ok := beginAuth(w, r, "too many attempts, try again later")
+	if !ok {
 		return
 	}
+	defer end()
 	u := userFrom(r)
 	var req struct {
 		Password string `json:"password"`

@@ -1,7 +1,5 @@
 package com.music.app.ui.screens
 
-import com.music.app.ui.components.GoToItems
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
@@ -15,7 +13,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,13 +25,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -60,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -74,8 +74,11 @@ import com.music.app.state.RepeatMode
 import com.music.app.state.ShuffleMode
 import com.music.app.ui.components.CoverImage
 import com.music.app.ui.components.EmptyState
+import com.music.app.ui.components.FavoriteButton
 import com.music.app.ui.components.LyricsScreen
 import com.music.app.ui.components.LyricsStrip
+import com.music.app.ui.components.Overlay
+import com.music.app.ui.components.Sheet
 import com.music.app.ui.components.WaveformBar
 import com.music.app.ui.formatDuration
 import com.music.app.ui.theme.Emerald
@@ -88,20 +91,48 @@ import kotlin.math.roundToInt
 @Composable
 fun NowPlayingScreen() {
     val model = LocalAppModel.current
+    var lyricsOpen by remember { mutableStateOf(false) }
     val track = model.currentTrack
-    if (track == null) {
-        EmptyState(
-            Icons.Filled.MusicNote,
-            "Nothing playing",
-        )
-        return
+
+    Overlay(onClose = model::pop, onSwipeUp = { model.push(Screen.Queue) }) { drag ->
+        if (track != null) {
+            NowPlayingContent(track, drag, onLyrics = { lyricsOpen = true })
+        } else {
+            Header("", Zinc400) {}
+            EmptyState(Icons.Filled.MusicNote, "Nothing playing", drag.fillMaxSize())
+        }
     }
 
-    NowPlayingContent(track)
+    AnimatedVisibility(
+        visible = lyricsOpen && track != null,
+        enter = slideInVertically(tween(260)) { it } + fadeIn(tween(200)),
+        exit = slideOutVertically(tween(220)) { it } + fadeOut(tween(180)),
+    ) {
+        if (track != null) LyricsScreen(track, onClose = { lyricsOpen = false })
+    }
 }
 
 @Composable
-private fun NowPlayingContent(track: Track) {
+private fun Header(title: String, color: Color, actions: @Composable () -> Unit) {
+    val model = LocalAppModel.current
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = { model.pop() }) {
+            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Back")
+        }
+        Text(
+            title,
+            style = MaterialTheme.typography.labelLarge,
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        actions()
+    }
+}
+
+@Composable
+private fun NowPlayingContent(track: Track, drag: Modifier, onLyrics: () -> Unit) {
     val model = LocalAppModel.current
     val isPlaying by model.player.isPlaying.collectAsState()
 
@@ -109,66 +140,24 @@ private fun NowPlayingContent(track: Track) {
     val waveform = model.waveformFor(track)
 
     val scope = rememberCoroutineScope()
-    val dragOffset = remember { Animatable(0f) }
-    val dismissThresholdPx = with(LocalDensity.current) { 140.dp.toPx() }
-
     val coverOffset = remember { Animatable(0f) }
     val skipThresholdPx = with(LocalDensity.current) { 80.dp.toPx() }
     var skipping by remember { mutableStateOf(false) }
-    var lyricsOpen by remember { mutableStateOf(false) }
     val session = model.listen.session
     val canSkip = session?.canControl ?: true
     LaunchedEffect(track.id) { model.loadLyrics(track) }
     val lyrics = model.lyricsFor(track)?.takeIf { it.found && !(it.instrumental && it.plain.isBlank()) }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .offset { IntOffset(0, dragOffset.value.roundToInt()) }
-            .background(MaterialTheme.colorScheme.background)
-            .systemBarsPadding()
-            .pointerInput(Unit) {
-                detectVerticalDragGestures(
-                    onDragEnd = {
-                        if (dragOffset.value > dismissThresholdPx) {
-                            scope.launch {
-                                dragOffset.animateTo(size.height.toFloat(), tween(180))
-                                model.pop()
-                            }
-                        } else {
-                            scope.launch { dragOffset.animateTo(0f, spring(stiffness = Spring.StiffnessMedium)) }
-                        }
-                    },
-                    onDragCancel = {
-                        scope.launch { dragOffset.animateTo(0f) }
-                    },
-                    onVerticalDrag = { change, dy ->
-                        change.consume()
-                        scope.launch { dragOffset.snapTo((dragOffset.value + dy).coerceAtLeast(0f)) }
-                    },
-                )
-            }
-            .padding(horizontal = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+    Column(Modifier.fillMaxSize().then(drag)) {
+        Header(
+            if (session != null) {
+                val people = session.members.size
+                "Listening together · $people ${if (people == 1) "person" else "people"}"
+            } else {
+                "Now playing"
+            },
+            if (session != null) Emerald else Zinc400,
         ) {
-            IconButton(onClick = { model.pop() }) {
-                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Back")
-            }
-            Text(
-                if (session != null) {
-                    val people = session.members.size
-                    "Listening together · $people ${if (people == 1) "person" else "people"}"
-                } else {
-                    "Now playing"
-                },
-                style = MaterialTheme.typography.labelLarge,
-                color = if (session != null) Emerald else Zinc400,
-                modifier = Modifier.weight(1f),
-            )
             IconButton(onClick = { model.push(Screen.Listen) }) {
                 Icon(
                     Icons.Filled.Groups,
@@ -176,8 +165,12 @@ private fun NowPlayingContent(track: Track) {
                     tint = if (session != null) Emerald else Zinc400,
                 )
             }
+            IconButton(onClick = { model.sheet = Sheet.Song(track) }) {
+                Icon(Icons.Filled.MoreVert, contentDescription = "More options", tint = Zinc400)
+            }
         }
 
+        Column(Modifier.weight(1f).padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         BoxWithConstraints(
             Modifier
                 .weight(1f)
@@ -232,7 +225,7 @@ private fun NowPlayingContent(track: Track) {
         }
 
         if (lyrics != null) {
-            LyricsStrip(lyrics, onClick = { lyricsOpen = true })
+            LyricsStrip(lyrics, onClick = onLyrics)
             Spacer(Modifier.height(10.dp))
         }
 
@@ -250,29 +243,20 @@ private fun NowPlayingContent(track: Track) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                var goToOpen by remember(track.id) { mutableStateOf(false) }
-                Box {
-                    Text(
-                        track.artist.ifBlank { "Unknown artist" } +
-                            (track.album.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Zinc400,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.clickable { goToOpen = true },
-                    )
-                    DropdownMenu(expanded = goToOpen, onDismissRequest = { goToOpen = false }) {
-                        GoToItems(track) { goToOpen = false }
-                    }
-                }
-            }
-            IconButton(onClick = { model.toggleFavorite(track) }) {
-                Icon(
-                    if (track.isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                    contentDescription = if (track.isFavorite) "Remove from favorites" else "Add to favorites",
-                    tint = if (track.isFavorite) Emerald else Zinc500,
+                Text(
+                    track.artist.ifBlank { "Unknown artist" } +
+                        (track.album.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Zinc400,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable { model.sheet = Sheet.Song(track) },
                 )
             }
+            IconButton(onClick = { model.sheet = Sheet.AddToPlaylist(listOf(track)) }) {
+                Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = "Add to playlist", tint = Zinc400)
+            }
+            FavoriteButton(track)
         }
 
         Spacer(Modifier.height(8.dp))
@@ -284,7 +268,7 @@ private fun NowPlayingContent(track: Track) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(bottom = 16.dp),
+                .padding(bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
@@ -358,14 +342,41 @@ private fun NowPlayingContent(track: Track) {
                 )
             }
         }
-    }
 
-    AnimatedVisibility(
-        visible = lyricsOpen,
-        enter = slideInVertically(tween(260)) { it } + fadeIn(tween(200)),
-        exit = slideOutVertically(tween(220)) { it } + fadeOut(tween(180)),
+        NextUp()
+        }
+    }
+}
+
+// What comes next, and the way to the rest of it.
+@Composable
+private fun NextUp() {
+    val model = LocalAppModel.current
+    val listen = model.listen
+    val next = if (listen.active) listen.upcoming().firstOrNull()?.track else model.upcoming.firstOrNull()?.track
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(bottom = 12.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .clickable(onClickLabel = "Open the queue") { model.push(Screen.Queue) }
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        LyricsScreen(track, onClose = { lyricsOpen = false })
+        Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null, tint = Zinc400, modifier = Modifier.size(20.dp))
+        Text(
+            when {
+                model.repeatMode == RepeatMode.ONE && !listen.active -> "Queue · repeating this song"
+                next != null -> "Next: ${next.title} · ${next.artist.ifBlank { "Unknown artist" }}"
+                else -> "Queue"
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+        )
+        Icon(Icons.Filled.KeyboardArrowUp, contentDescription = null, tint = Zinc500, modifier = Modifier.size(20.dp))
     }
 }
 

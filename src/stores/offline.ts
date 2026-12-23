@@ -29,6 +29,8 @@ interface OfflineState {
   jobs: Record<string, DownloadJob>
   offline: boolean
   init: () => Promise<void>
+  // Another tab changed the account, and removed the downloads with it.
+  reload: () => Promise<void>
   download: (track: Track, refresh?: boolean) => Promise<void>
   cancel: (id: string) => void
   remove: (id: string) => Promise<void>
@@ -57,6 +59,11 @@ export const useOfflineStore = create<OfflineState>()((set, get) => ({
     set({ tracks, ids: new Set(tracks.map((t) => t.id)), bytesUsed })
   },
 
+  reload: async () => {
+    for (const id of Object.keys(get().jobs)) get().cancel(id)
+    await get().init()
+  },
+
   download: async (track, refresh = false) => {
     const { jobs, ids } = get()
     if (jobs[track.id] || (ids.has(track.id) && !refresh)) return
@@ -64,7 +71,7 @@ export const useOfflineStore = create<OfflineState>()((set, get) => ({
     set({ jobs: { ...get().jobs, [track.id]: { loaded: 0, total: 0, controller } } })
     if (Object.keys(get().jobs).length === 1) requestPersistentStorage().catch(() => {})
     try {
-      await downloadTrackOffline(
+      const { stored, bytes } = await downloadTrackOffline(
         track,
         (loaded, total) => {
           const job = get().jobs[track.id]
@@ -72,8 +79,16 @@ export const useOfflineStore = create<OfflineState>()((set, get) => ({
         },
         controller.signal
       )
-      const [tracks, bytesUsed] = await Promise.all([listOfflineTracks(), offlineBytesUsed()])
-      set({ tracks, ids: new Set(tracks.map((t) => t.id)), bytesUsed })
+      // Cancelled, for example by signing out, too late to stop it.
+      if (controller.signal.aborted) throw new DOMException("Download cancelled", "AbortError")
+      // Counting everything again for each song would make a long playlist slow.
+      const counted = refresh || bytes === null ? await offlineBytesUsed() : null
+      const tracks = [stored, ...get().tracks.filter((t) => t.id !== stored.id)]
+      set({
+        tracks,
+        ids: new Set(tracks.map((t) => t.id)),
+        bytesUsed: counted ?? get().bytesUsed + (bytes ?? 0),
+      })
       if (!refresh) toast.success(`“${track.title}” is available offline`)
     } catch (e) {
       if ((e as Error).name !== "AbortError") {

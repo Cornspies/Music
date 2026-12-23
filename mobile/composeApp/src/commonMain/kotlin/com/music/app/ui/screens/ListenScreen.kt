@@ -335,8 +335,8 @@ private fun SessionDetails(session: ListenState) {
             item {
                 Text(
                     if (session.canControl) {
-                        "Nothing queued. Tap a song to play it for everyone, hold it to queue it, " +
-                            "or add a whole playlist from its page."
+                        "Nothing queued. Tap a song to play it for everyone, swipe it to the right to queue it, " +
+                            "or hold it for more. Whole playlists can be queued too."
                     } else {
                         "Nothing queued."
                     },

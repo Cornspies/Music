@@ -89,11 +89,10 @@ function noteServerDown(status: number, data: unknown): void {
   }
 }
 
-function noteRefreshedToken(res: Response): void {
-  const fresh = res.headers.get(REFRESHED_TOKEN_HEADER)
-  if (fresh && fresh !== useAuthStore.getState().token) {
-    useAuthStore.setState({ token: fresh })
-  }
+// An answer that comes in after signing out, or after someone else signed in,
+// says nothing about the session there is now.
+function answersCurrentSession(sentWith: string | null): boolean {
+  return useAuthStore.getState().token === sentWith
 }
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
@@ -108,10 +107,11 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     if (err?.name === "AbortError") throw err
     throw new Error(NETWORK_ERROR)
   }
-  noteRefreshedToken(res)
+  const fresh = res.headers.get(REFRESHED_TOKEN_HEADER)
+  if (fresh && token && answersCurrentSession(token)) useAuthStore.setState({ token: fresh })
 
   if (res.status === 401) {
-    useAuthStore.getState().logout()
+    if (answersCurrentSession(token)) useAuthStore.getState().logout()
     throw new Error("Session expired. Please sign in again.")
   }
   if (!res.ok) {

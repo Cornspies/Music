@@ -58,11 +58,15 @@ export function Home() {
       useLibraryStore.getState().reset()
       return
     }
+    let current = true
     api<User>("/api/auth/me")
       .then((user) => {
-        useAuthStore.setState({ user })
+        if (current) useAuthStore.setState({ user })
       })
       .catch(() => {})
+    return () => {
+      current = false
+    }
   }, [mounted, token])
 
   if (!mounted) return <Splash />

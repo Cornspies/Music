@@ -55,7 +55,7 @@ async function fetchMissingThumbs(): Promise<void> {
   }
 }
 
-async function downloadToDisk(track: Track, onProgress?: DownloadProgress, signal?: AbortSignal): Promise<void> {
+async function downloadToDisk(track: Track, meta: string, onProgress?: DownloadProgress, signal?: AbortSignal): Promise<void> {
   const token = useAuthStore.getState().token
   if (!token) throw new Error("Not signed in.")
   const progress = new Channel<{ loaded: number; total: number }>()
@@ -71,7 +71,7 @@ async function downloadToDisk(track: Track, onProgress?: DownloadProgress, signa
       coverUrl: track.hasCover ? apiUrl(`/api/tracks/${track.id}/cover`) : null,
       thumbUrl: track.hasCover ? apiUrl(`/api/tracks/${track.id}/cover?size=${LOCAL_THUMB_SIZE}`) : null,
       auth: `Bearer ${token}`,
-      meta: JSON.stringify({ ...track, updatedAt: new Date().toISOString() }),
+      meta,
       progress,
     })
   } catch (err) {
@@ -138,12 +138,18 @@ export async function offlineBytesUsed(): Promise<number> {
 
 type DownloadProgress = (loaded: number, total: number) => void
 
+// Returns the track as it is listed among the downloads, and the size of its
+// audio where that is known.
 export async function downloadTrackOffline(
   track: Track,
   onProgress?: DownloadProgress,
   signal?: AbortSignal
-): Promise<void> {
-  if (isDesktop) return downloadToDisk(track, onProgress, signal)
+): Promise<{ stored: Track; bytes: number | null }> {
+  if (isDesktop) {
+    const stored = { ...track, updatedAt: new Date().toISOString() }
+    await downloadToDisk(track, JSON.stringify(stored), onProgress, signal)
+    return { stored, bytes: null }
+  }
   const cache = await openCache()
   if (!cache) throw new Error("Offline storage isn't available in this browser.")
   const token = useAuthStore.getState().token
@@ -190,12 +196,14 @@ export async function downloadTrackOffline(
     } catch {}
   }
 
+  const stored = { ...track, updatedAt: new Date().toISOString() }
   await cache.put(
     metaKey(track.id),
-    new Response(JSON.stringify({ ...track, updatedAt: new Date().toISOString() }), {
+    new Response(JSON.stringify(stored), {
       headers: { "Content-Type": "application/json" },
     })
   )
+  return { stored, bytes: blob.size }
 }
 
 let metaWrites: Promise<unknown> = Promise.resolve()

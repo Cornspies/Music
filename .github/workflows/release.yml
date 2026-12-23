@@ -42,7 +42,7 @@ jobs:
           fi
       # An app with the public key built in installs only updates signed with
       # the private one, so one without the other is a mistake. This step only
-      # learns whether the key is set; the key itself goes to the desktop build.
+      # learns whether the key is set; the key itself goes to the sign job.
       - name: Check the update key
         env:
           KEY_SET: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
@@ -152,33 +152,21 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev libdbus-1-dev build-essential file patchelf
       - name: Install Rust
         run: rustup toolchain install stable --profile minimal && rustup default stable
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            desktop/src-tauri/target
-          key: desktop-${{ runner.os }}-${{ hashFiles('desktop/src-tauri/Cargo.lock') }}
       - run: bun install --frozen-lockfile
       - run: bun install --frozen-lockfile
         working-directory: desktop
-      # With the update key set, the app gets its public half built in and the
-      # AppImage and the Windows installer a .sig next to them, which is what
-      # lets the app update itself
-      # (docs/desktop.md → Updates). Without it the build is as before.
+      # With the update key set, the app gets its public half built in. The
+      # private one stays out of here, see the sign job.
       - name: Build the installers
         working-directory: desktop
         shell: bash
         env:
           NEXT_PUBLIC_MUSIC_DEFAULT_SERVER: ${{ vars.MUSIC_DEFAULT_SERVER }}
           MUSIC_UPDATE_PUBLIC_KEY: ${{ vars.MUSIC_UPDATE_PUBLIC_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-            bun run build --config "{\"bundle\":{\"createUpdaterArtifacts\":true},\"plugins\":{\"updater\":{\"pubkey\":\"$MUSIC_UPDATE_PUBLIC_KEY\"}}}"
+          if [ -n "$MUSIC_UPDATE_PUBLIC_KEY" ]; then
+            bun run build --config "{\"plugins\":{\"updater\":{\"pubkey\":\"$MUSIC_UPDATE_PUBLIC_KEY\"}}}"
           else
-            unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
             bun run build
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -187,11 +175,50 @@ jobs:
           if-no-files-found: error
           path: |
             desktop/src-tauri/target/release/bundle/appimage/*.AppImage
-            desktop/src-tauri/target/release/bundle/appimage/*.AppImage.sig
             desktop/src-tauri/target/release/bundle/deb/*.deb
             desktop/src-tauri/target/release/bundle/rpm/*.rpm
             desktop/src-tauri/target/release/bundle/nsis/*.exe
-            desktop/src-tauri/target/release/bundle/nsis/*.exe.sig
+
+  # Building the app runs code from hundreds of packages, any of which could
+  # read the update key there. This job runs only Tauri's command line tool.
+  sign:
+    needs: desktop
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - run: bun install --frozen-lockfile
+        working-directory: desktop
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: Music-desktop-*
+          path: dist
+          merge-multiple: true
+      # The app checks that a signature was made for the version it is offered.
+      - name: Sign the AppImage and the Windows installer
+        working-directory: desktop
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "No update key, nothing to sign."
+            exit 0
+          fi
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' src-tauri/Cargo.toml | head -n 1)
+          mapfile -d '' files < <(find "$PWD/../dist" -type f \( -name '*.AppImage' -o -name '*.exe' \) -print0)
+          if [ "${#files[@]}" -ne 2 ]; then
+            echo "::error::Expected an AppImage and a Windows installer, found ${#files[@]} files"
+            exit 1
+          fi
+          for file in "${files[@]}"; do
+            bun run tauri signer sign --app-version "$version" "$file"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Music-signatures
+          path: dist/**/*.sig
+          if-no-files-found: ignore
 
   android:
     needs: check
@@ -228,7 +255,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [server, desktop, android]
+    needs: [server, desktop, sign, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write

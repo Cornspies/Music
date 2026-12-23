@@ -1,7 +1,8 @@
 package com.music.app.ui.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,7 +19,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,8 +36,10 @@ import coil3.compose.AsyncImage
 import com.music.app.LocalAppModel
 import com.music.app.api.HomeMix
 import com.music.app.api.Track
-import com.music.app.ui.hasArtist
 import com.music.app.ui.theme.Zinc400
+import com.music.app.ui.tracksBy
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private val gradients = listOf(
     listOf(Color(0xFF065F46), Color(0xFF18181B)),
@@ -52,13 +56,14 @@ private fun initials(name: String): String =
     name.split(Regex("\\s+")).filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() }
 
 @Composable
-fun ArtistAvatar(name: String, size: Dp, modifier: Modifier = Modifier, picture: String? = null) {
+fun ArtistAvatar(
+    name: String,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    picture: String? = null,
+    cover: Track? = null,
+) {
     val model = LocalAppModel.current
-    val tracks = model.tracks
-    val cover = remember(tracks, name, picture) {
-        if (!picture.isNullOrBlank()) null
-        else tracks?.filter { it.hasCover && hasArtist(it.artist, name) }?.maxByOrNull { it.plays }
-    }
     Box(
         modifier
             .size(size)
@@ -82,6 +87,19 @@ fun ArtistAvatar(name: String, size: Dp, modifier: Modifier = Modifier, picture:
             )
         }
     }
+}
+
+// The cover of an artist's most played song, for one without a picture. It is
+// looked for on the side: the library can be large.
+@Composable
+fun rememberArtistCover(name: String): Track? {
+    val tracks = LocalAppModel.current.tracks
+    val cover by produceState<Track?>(null, tracks, name) {
+        value = withContext(Dispatchers.Default) {
+            tracksBy(name, tracks.orEmpty()).filter { it.hasCover }.maxByOrNull { it.plays }
+        }
+    }
+    return cover
 }
 
 @Composable
@@ -135,17 +153,24 @@ fun MixCollage(mix: HomeMix, tracksById: Map<String, Track>, modifier: Modifier 
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ArtistCircle(name: String, caption: String, picture: String?, onClick: () -> Unit) {
+fun ArtistCircle(
+    name: String,
+    caption: String,
+    picture: String?,
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
     Column(
         Modifier
             .width(112.dp)
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = "More options")
             .padding(6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        ArtistAvatar(name, 100.dp, picture = picture)
+        ArtistAvatar(name, 100.dp, picture = picture, cover = if (picture.isNullOrBlank()) rememberArtistCover(name) else null)
         Spacer(Modifier.height(8.dp))
         Text(
             name,
@@ -164,13 +189,14 @@ fun ArtistCircle(name: String, caption: String, picture: String?, onClick: () ->
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun MixCard(mix: HomeMix, tracksById: Map<String, Track>, onClick: () -> Unit) {
+fun MixCard(mix: HomeMix, tracksById: Map<String, Track>, onLongClick: () -> Unit, onClick: () -> Unit) {
     Column(
         Modifier
             .width(148.dp)
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = "More options")
             .padding(4.dp),
     ) {
         MixCollage(mix, tracksById, Modifier.fillMaxWidth())

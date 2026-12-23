@@ -1,3 +1,4 @@
+use std::panic::{self, AssertUnwindSafe};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread::{self, Thread};
@@ -20,6 +21,8 @@ use ureq::Agent;
 use super::Msg;
 use super::http::{self, HttpSource};
 
+// main.rs lets a thread of this name live on after a panic.
+pub const THREAD: &str = "decoder";
 const RESAMPLE_CHUNK: usize = 1024;
 const REFILL_DIVISOR: usize = 4;
 const SHORTEST_WAIT: Duration = Duration::from_millis(50);
@@ -125,9 +128,12 @@ impl From<SymphoniaError> for Failure {
 pub fn spawn(mut job: DecodeJob) -> Decoder {
     let shared = job.slot.clone();
     let thread = thread::Builder::new()
-        .name("decoder".into())
+        .name(THREAD.into())
         .spawn(move || {
-            let result = decode(&mut job);
+            // The decoders are given whatever file someone uploaded. One they
+            // trip over is skipped like any other that can't be played.
+            let result = panic::catch_unwind(AssertUnwindSafe(|| decode(&mut job)))
+                .unwrap_or_else(|_| Err(Failure::Other("the file is damaged".into())));
             let slot = &job.slot;
             match result {
                 Ok(()) => slot.finished.store(true, Ordering::Release),
@@ -273,6 +279,7 @@ fn decode(job: &mut DecodeJob) -> Result<(), Failure> {
         }
         interleaved.resize(frames * channels, 0.0);
         decoded.copy_to_slice_interleaved::<f32, _>(&mut interleaved[..]);
+        tame(&mut interleaved);
         to_stereo(&interleaved, channels, &mut stereo);
 
         let mut input = &stereo[..];
@@ -294,6 +301,18 @@ fn decode(job: &mut DecodeJob) -> Result<(), Failure> {
         resampler.finish(&mut |out| feed.push(out))?;
     }
     Ok(())
+}
+
+// Files with samples as floating point numbers can hold anything, and a single
+// NaN would stay in the resampler and the filters for the rest of the song.
+fn tame(samples: &mut [f32]) {
+    for sample in samples {
+        *sample = if sample.is_finite() {
+            sample.clamp(-LOUDEST_SAMPLE, LOUDEST_SAMPLE)
+        } else {
+            0.0
+        };
+    }
 }
 
 fn to_stereo(input: &[f32], channels: usize, out: &mut Vec<f32>) {
@@ -390,6 +409,8 @@ impl<'a> Feed<'a> {
 }
 
 const SOURCE_RATES: std::ops::RangeInclusive<u32> = 8_000..=384_000;
+// Full volume is 1. Some files go over it, but not by this much.
+const LOUDEST_SAMPLE: f32 = 16.0;
 
 struct Resample {
     fft: Fft<f32>,
@@ -510,8 +531,17 @@ mod tests {
 
     use rtrb::{Producer, RingBuffer};
 
-    use super::Resample;
-    use super::{Decoder, Feed, Pacing, SHORTEST_WAIT, SlotShared};
+    use super::{Decoder, Feed, LOUDEST_SAMPLE, Pacing, Resample, SHORTEST_WAIT, SlotShared, tame};
+
+    #[test]
+    fn nonsense_samples_are_silenced_or_limited() {
+        let mut samples = [0.5, f32::NAN, f32::INFINITY, -1.2, f32::MAX, f32::MIN];
+        tame(&mut samples);
+        assert_eq!(
+            samples,
+            [0.5, 0.0, 0.0, -1.2, LOUDEST_SAMPLE, -LOUDEST_SAMPLE]
+        );
+    }
 
     #[test]
     fn resampler_refuses_rates_no_real_file_has() {

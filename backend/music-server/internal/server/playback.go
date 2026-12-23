@@ -177,13 +177,12 @@ func (s *Server) tracksByIDs(userID string, ids []string) ([]Track, error) {
 	if len(ids) == 0 {
 		return []Track{}, nil
 	}
-	args := trackSelectArgs(userID)
-	marks := make([]string, len(ids))
-	for i, id := range ids {
-		marks[i] = "?"
-		args = append(args, id)
+	// One JSON list instead of a ? for each, which SQLite only takes so many of.
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
 	}
-	rows, err := s.db.Query(trackSelect+` WHERE t.id IN (`+strings.Join(marks, ",")+`)`, args...)
+	rows, err := s.db.Query(trackSelect+` WHERE t.id IN (SELECT value FROM json_each(?))`, append(trackSelectArgs(userID), string(list))...)
 	if err != nil {
 		return nil, err
 	}

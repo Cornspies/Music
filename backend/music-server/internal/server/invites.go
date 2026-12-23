@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -113,11 +112,11 @@ type InviteCheck struct {
 }
 
 func (s *Server) handleCheckInvite(w http.ResponseWriter, r *http.Request) {
-	if blocked, retry := rateLimitAuth(r); blocked {
-		w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
-		writeErr(w, http.StatusTooManyRequests, "too many attempts, try again later")
+	end, ok := beginAuth(w, r, "too many attempts, try again later")
+	if !ok {
 		return
 	}
+	defer end()
 	code := strings.TrimSpace(r.PathValue("code"))
 	inv, err := s.getInvite(code)
 	if errors.Is(err, sql.ErrNoRows) || code == "" {

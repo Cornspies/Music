@@ -6,9 +6,11 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
+	pathpkg "path"
 	"path/filepath"
 	"runtime/debug"
 	"slices"
@@ -258,6 +260,12 @@ func (s *Server) Routes() http.Handler {
 	return s.middleware(mux)
 }
 
+// secretPaths are followed by something that works like a password.
+var secretPaths = []string{
+	"/api/auth/reset/", "/api/auth/invite/", "/api/share/", "/api/listen/invite/",
+	"/api/admin/invites/", "/api/admin/shares/", "/s/",
+}
+
 // logPath is the request's path as the log shows it. Reset codes, invite codes
 // and share tokens work like passwords, so their routes are logged as the
 // pattern ("/api/auth/reset/{code}"); a path with control characters is quoted,
@@ -268,6 +276,12 @@ func logPath(r *http.Request) string {
 		return route
 	}
 	path := r.URL.Path
+	// Also when no route matched, for example because of a typo behind the code.
+	for _, prefix := range secretPaths {
+		if clean := pathpkg.Clean(path); len(clean) > len(prefix) && strings.HasPrefix(clean, prefix) {
+			return prefix + "…"
+		}
+	}
 	if strings.ContainsFunc(path, unicode.IsControl) {
 		return strconv.Quote(path)
 	}
@@ -314,8 +328,48 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
+		if r.Body != nil && r.Body != http.NoBody {
+			conn := http.NewResponseController(w)
+			r.Body = &timedBody{ReadCloser: r.Body, conn: conn}
+			// What the handler left unread is read by net/http afterwards.
+			defer func() { _ = conn.SetReadDeadline(time.Now().Add(bodyGrace)) }()
+		}
 		logMW.ServeHTTP(w, r)
 	})
+}
+
+const bodyBytesPerSec = 1024
+
+var (
+	bodyGrace = 30 * time.Second
+	bodyStall = time.Minute
+)
+
+// timedBody gives up on a request body that comes in too slowly, which would
+// otherwise hold its connection open for ever. A slow upload is fine as long
+// as it keeps moving: at least 1 KB a second after the first half minute.
+type timedBody struct {
+	io.ReadCloser
+	conn  *http.ResponseController
+	start time.Time
+	got   int64
+}
+
+func (b *timedBody) Read(p []byte) (int, error) {
+	now := time.Now()
+	if b.start.IsZero() {
+		b.start = now
+	}
+	deadline := b.start.Add(bodyGrace + time.Duration(b.got/bodyBytesPerSec)*time.Second)
+	if stall := now.Add(bodyStall); stall.Before(deadline) {
+		deadline = stall
+	}
+	_ = b.conn.SetReadDeadline(deadline)
+	n, err := b.ReadCloser.Read(p)
+	// Otherwise it would end the request while the handler is still working.
+	_ = b.conn.SetReadDeadline(time.Time{})
+	b.got += int64(n)
+	return n, err
 }
 
 var desktopOrigins = []string{"tauri://localhost", "http://tauri.localhost", "https://tauri.localhost"}

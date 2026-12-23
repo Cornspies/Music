@@ -1,9 +1,11 @@
 package server
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -231,8 +233,18 @@ type DuplicateGroup struct {
 	Tracks []Track `json:"tracks"`
 }
 
+// Comparing the songs of a large library takes a while, so there is one search
+// at a time.
+var duplicateScan = make(chan struct{}, 1)
+
 func (s *Server) handleLibraryDuplicates(w http.ResponseWriter, r *http.Request) {
 	u := userFrom(r)
+	select {
+	case duplicateScan <- struct{}{}:
+		defer func() { <-duplicateScan }()
+	case <-r.Context().Done():
+		return
+	}
 	rows, err := s.db.Query(libraryTrackSelect+` ORDER BY t.created_at ASC`, trackSelectArgs(u.ID)...)
 	if err != nil {
 		s.internalErr(w, "list tracks", err)
@@ -279,6 +291,9 @@ func (s *Server) handleLibraryDuplicates(w http.ResponseWriter, r *http.Request)
 	}
 	for _, idx := range buckets {
 		for x := 0; x < len(idx); x++ {
+			if r.Context().Err() != nil {
+				return
+			}
 			for y := x + 1; y < len(idx); y++ {
 				if ok, why := sameSongPair(tracks[idx[x]], tracks[idx[y]]); ok {
 					join(idx[x], idx[y], why)
@@ -287,6 +302,9 @@ func (s *Server) handleLibraryDuplicates(w http.ResponseWriter, r *http.Request)
 		}
 	}
 	for i, t := range tracks {
+		if r.Context().Err() != nil {
+			return
+		}
 		for _, j := range buckets[foldedCore(dropPlaceholder(t.Artist, "Unknown Artist"))] {
 			if j > i && swappedPair(t, tracks[j]) {
 				join(i, j, "same song, with artist and title swapped")
@@ -358,6 +376,13 @@ func (s *Server) holdUpload(up *pendingUpload) string {
 	_, _ = rand.Read(buf)
 	id := hex.EncodeToString(buf)
 	up.heldAt = time.Now()
+	// tmp is emptied at every start, when the list of held uploads is gone too.
+	held := filepath.Join("tmp", filepath.Base(up.savedPath))
+	if err := os.Rename(filepath.Join(s.dataDir, up.savedPath), filepath.Join(s.dataDir, held)); err == nil {
+		up.savedPath = held
+	} else {
+		logErr("hold upload", err)
+	}
 	var evicted []string
 	pendingUploads.Lock()
 	for {
@@ -441,15 +466,21 @@ func (s *Server) handleConfirmUpload(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "that upload is no longer waiting — please upload the file again")
 		return
 	}
-	if quota := userQuotaBytes(); quota > 0 {
-		if used, err := s.bytesUsedBy(u.ID); err == nil && used+fi.Size() > quota {
-			os.Remove(absPath)
-			writeErr(w, http.StatusInsufficientStorage,
-				fmt.Sprintf("this file would exceed your storage limit (%s of %s used)", humanBytes(used), humanBytes(quota)))
-			return
-		}
+	hold, err := s.holdQuota(u.ID, fi.Size())
+	if err != nil {
+		os.Remove(absPath)
+		s.writeStatusErr(w, "check quota", err)
+		return
 	}
-	s.finalizeUpload(w, r, up)
+	defer hold.release()
+	rel := filepath.Join("uploads", filepath.Base(up.savedPath))
+	if err := os.Rename(absPath, filepath.Join(s.dataDir, rel)); err != nil {
+		os.Remove(absPath)
+		s.internalErr(w, "store upload", err)
+		return
+	}
+	up.savedPath = rel
+	s.finalizeUpload(w, r, up, hold)
 }
 
 func (s *Server) handleReplaceWithUpload(w http.ResponseWriter, r *http.Request) {
@@ -498,7 +529,11 @@ func (s *Server) handleReplaceWithUpload(w http.ResponseWriter, r *http.Request)
 			return
 		}
 	}
-	if err := s.replaceTrackAudio(t, oldRel, up); err != nil {
+	if err := s.replaceTrackAudio(t, oldRel, up); errors.Is(err, errAudioBusy) {
+		s.returnPendingUpload(pendingID, up)
+		writeErr(w, http.StatusServiceUnavailable, "the server is busy; try again in a moment")
+		return
+	} else if err != nil {
 		s.internalErr(w, "replace track audio", err)
 		return
 	}
@@ -509,8 +544,17 @@ func (s *Server) handleReplaceWithUpload(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, out)
 }
 
+var errAudioBusy = errors.New("the track's file is in use")
+
 func (s *Server) replaceTrackAudio(t *Track, oldRel string, up *pendingUpload) error {
 	id := t.ID
+	ctx, cancel := context.WithTimeout(context.Background(), trimTimeout)
+	defer cancel()
+	release, ok := waitForAudio(ctx, id)
+	if !ok {
+		return errAudioBusy
+	}
+	defer release()
 	stopCompatibleCopy(id)
 	altRel := s.altPathFor(id)
 	pendingAbs := filepath.Join(s.dataDir, up.savedPath)

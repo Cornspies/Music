@@ -2,6 +2,10 @@
 // A few points a listener would notice, newest version first. A version without
 // an entry shows nothing.
 export const WHATS_NEW: Record<string, string[]> = {
+  "0.6.1": [
+    "A damaged song no longer crashes the app: it tells you, and you can skip it",
+    "Security fixes",
+  ],
   "0.6.0": [
     "Search finds your downloaded songs while you're offline",
   ],

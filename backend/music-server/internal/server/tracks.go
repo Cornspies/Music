@@ -400,28 +400,30 @@ func (s *Server) handleUploadTrack(w http.ResponseWriter, r *http.Request) {
 	if fi, err := os.Stat(absPath); err == nil {
 		fileSize = fi.Size()
 	}
-	if quota := userQuotaBytes(); quota > 0 {
-		used, _ := s.bytesUsedBy(u.ID)
-		if used+fileSize > quota {
-			writeErr(w, http.StatusInsufficientStorage,
-				fmt.Sprintf("this file would exceed your storage limit (%s of %s used)", humanBytes(used), humanBytes(quota)))
-			return
-		}
+	hold, err := s.holdQuota(u.ID, fileSize)
+	if err != nil {
+		s.writeStatusErr(w, "check quota", err)
+		return
 	}
+	defer hold.release()
 
-	kept = true
 	up := &pendingUpload{savedPath: savedPath, fileName: fileName, mimeType: mimeType, size: fileSize, clientDur: clientDur, userID: u.ID}
 	up.hash, _ = fileSHA256(absPath)
 	up.meta = readMetadata(absPath)
 
 	if r.URL.Query().Get("force") == "" {
 		if dup := s.findDuplicates(u.ID, up); len(dup.Matches) > 0 {
-			dup.PendingID = s.holdUpload(up)
+			kept = true
+			_ = hold.settle(func() error {
+				dup.PendingID = s.holdUpload(up)
+				return nil
+			})
 			writeJSON(w, http.StatusConflict, dup)
 			return
 		}
 	}
-	s.finalizeUpload(w, r, up)
+	kept = true
+	s.finalizeUpload(w, r, up, hold)
 }
 
 type pendingUpload struct {
@@ -434,7 +436,7 @@ type pendingUpload struct {
 	heldAt                        time.Time
 }
 
-func (s *Server) finalizeUpload(w http.ResponseWriter, r *http.Request, up *pendingUpload) {
+func (s *Server) finalizeUpload(w http.ResponseWriter, r *http.Request, up *pendingUpload, hold *quotaHold) {
 	u := userFrom(r)
 	absPath := filepath.Join(s.dataDir, up.savedPath)
 	meta := up.meta
@@ -467,23 +469,21 @@ func (s *Server) finalizeUpload(w http.ResponseWriter, r *http.Request, up *pend
 		size = fi.Size()
 	}
 
-	res, err := s.db.Exec(`INSERT INTO tracks
+	err := hold.settle(func() error {
+		_, err := s.db.Exec(`INSERT INTO tracks
                 (id, user_id, title, artist, album, genre, year, track_no, duration,
                  file_name, file_path, mime_type, file_size, has_cover, created_at,
                  alt_path, alt_mime, alt_size, updated_at, file_hash, cover_source, album_artist)
                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		id, u.ID, title, artist, album, meta.genre, meta.year, meta.trackNo, duration,
-		fileName, savedPath, mimeType, size, hasCover, createdAt,
-		"", "", 0, createdAt, up.hash, coverOrigin(hasCover, coverFromFile), albumArtistFor(meta.albumArtist, artist))
+			id, u.ID, title, artist, album, meta.genre, meta.year, meta.trackNo, duration,
+			fileName, savedPath, mimeType, size, hasCover, createdAt,
+			"", "", 0, createdAt, up.hash, coverOrigin(hasCover, coverFromFile), albumArtistFor(meta.albumArtist, artist))
+		return err
+	})
 	if err != nil {
 		os.Remove(absPath)
 		os.Remove(filepath.Join(s.covDir, id+".img"))
 		s.internalErr(w, "insert track", err)
-		return
-	}
-	if n, _ := res.RowsAffected(); n != 1 {
-		os.Remove(absPath)
-		writeErr(w, http.StatusInternalServerError, "failed to store track")
 		return
 	}
 
@@ -529,6 +529,67 @@ func (s *Server) bytesUsedBy(userID string) (int64, error) {
 	var used int64
 	err := s.db.QueryRow(`SELECT COALESCE(SUM(file_size + COALESCE(alt_size, 0)), 0) FROM tracks WHERE user_id = ?`, userID).Scan(&used)
 	return used + pendingBytesFor(userID), err
+}
+
+// quotaHold is room reserved for a file that is stored but not in the library
+// yet, so that uploads sent together can't all use the same free room.
+type quotaHold struct {
+	userID string
+	bytes  int64
+}
+
+var quotaHolds = struct {
+	sync.Mutex
+	byUser map[string]int64
+}{byUser: map[string]int64{}}
+
+func (s *Server) holdQuota(userID string, n int64) (*quotaHold, error) {
+	quota := userQuotaBytes()
+	if quota == 0 {
+		return &quotaHold{}, nil
+	}
+	quotaHolds.Lock()
+	defer quotaHolds.Unlock()
+	used, err := s.bytesUsedBy(userID)
+	if err != nil {
+		return nil, err
+	}
+	if used += quotaHolds.byUser[userID]; used+n > quota {
+		return nil, &statusError{http.StatusInsufficientStorage,
+			fmt.Sprintf("this file would exceed your storage limit (%s of %s used)", humanBytes(used), humanBytes(quota))}
+	}
+	quotaHolds.byUser[userID] += n
+	return &quotaHold{userID: userID, bytes: n}, nil
+}
+
+// settle runs store, after which bytesUsedBy counts the file, and gives the
+// room back in the same step. Otherwise the file would count twice for a moment
+// and another upload be refused that still fits.
+func (h *quotaHold) settle(store func() error) error {
+	if h.bytes == 0 {
+		return store()
+	}
+	quotaHolds.Lock()
+	defer quotaHolds.Unlock()
+	defer h.releaseLocked()
+	return store()
+}
+
+// release gives the room back unless settle has already.
+func (h *quotaHold) release() {
+	quotaHolds.Lock()
+	defer quotaHolds.Unlock()
+	h.releaseLocked()
+}
+
+func (h *quotaHold) releaseLocked() {
+	if h.bytes == 0 {
+		return
+	}
+	if quotaHolds.byUser[h.userID] -= h.bytes; quotaHolds.byUser[h.userID] <= 0 {
+		delete(quotaHolds.byUser, h.userID)
+	}
+	h.bytes = 0
 }
 
 func humanBytes(n int64) string {
@@ -631,6 +692,13 @@ func (s *Server) handleUpdateTrack(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := jsonDecodeStrict(r, w, &body); err != nil {
 		return
+	}
+
+	for _, text := range []*string{body.Title, body.Artist, body.Album, body.AlbumArtist, body.Genre} {
+		if text != nil && len(strings.TrimSpace(*text)) > maxTrackText {
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf("each field can hold at most %d characters", maxTrackText))
+			return
+		}
 	}
 
 	sets := []string{}

@@ -306,16 +306,15 @@ func (s *Server) loadHomeData(userID string) (*homeData, error) {
 			return nil, err
 		}
 		t.genre = strings.ToLower(strings.TrimSpace(t.genre))
-		for _, name := range splitArtists(dropPlaceholder(credit, "Unknown Artist")) {
-			key := artistKey(name)
-			a := d.artists[key]
+		for _, ref := range artistRefs(dropPlaceholder(credit, "Unknown Artist")) {
+			a := d.artists[ref.key]
 			if a == nil {
-				a = &homeArtist{key: key, spelling: map[string]int{}}
-				d.artists[key] = a
+				a = &homeArtist{key: ref.key, spelling: map[string]int{}}
+				d.artists[ref.key] = a
 			}
 			a.tracks = append(a.tracks, t)
-			a.spelling[name]++
-			t.artists = append(t.artists, key)
+			a.spelling[ref.name]++
+			t.artists = append(t.artists, ref.key)
 		}
 		d.tracks[t.id] = t
 	}
@@ -333,8 +332,8 @@ func (s *Server) loadHomeData(userID string) (*homeData, error) {
 	}
 
 	since := now.AddDate(0, 0, -homeHistoryDays).Format(time.RFC3339)
-	ev, err := s.db.Query(`SELECT pe.track_id, pe.played_at, `+listenedExpr+`
-		FROM play_events pe JOIN tracks t ON t.id = pe.track_id
+	ev, err := s.db.Query(`SELECT pe.track_id, pe.played_at, pe.listened_seconds
+		FROM play_events pe
 		WHERE pe.user_id = ? AND pe.played_at >= ?
 		ORDER BY pe.played_at`, userID, since)
 	if err != nil {
